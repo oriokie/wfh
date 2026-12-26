@@ -1,0 +1,189 @@
+@page "/roster"
+@inherits PlannerPage
+<PageTitle>Roster studio</PageTitle>
+
+<div class="page-head">
+    <div><div class="eyebrow">Operations</div><h1>Roster studio</h1></div>
+    <a class="btn" href="/tasks"><Icon Name="list-checks" /> Task board</a>
+</div>
+<Feedback Error="@Error" Message="@Message" />
+@if (Units.Length == 0)
+{
+    <p class="panel">Unit supervisors and department managers can build a roster here.</p>
+}
+else
+{
+    var days = Enumerable.Range(0, Span).Select(i => Start.AddDays(i)).ToList();
+    var scope = S.Duties.Where(d => d.UnitId == Team && days.Contains(d.Date)).ToList();
+    var draft = scope.Where(d => d.Status == "Draft").ToList();
+    var published = scope.Where(d => d.Status == "Published").ToList();
+    var required = days.Where(d => S.Open(Team, d)).Sum(d => Scheduling.Required(S, d, Team).Sum(r => r.Count));
+    var managing = Me.Access == "Manager" && draft.All(d => d.CreatedBy != Me.Id);
+    var open = days.Where(d => S.Open(Team, d)).ToList();
+    <div class="stack">
+        <section class="panel stack">
+            <div class="fields">
+                <label>Unit<select @bind="Team">@foreach (var unit in Units) { <option value="@unit.Id">@unit.Name</option> }</select></label>
+                <label>Start date<input type="date" @bind="Start" /></label>
+                <label>Period<select @bind="Span"><option value="1">One day</option><option value="7">Seven days</option></select></label>
+            </div>
+            <div class="actions">
+                <button class="btn primary" @onclick="Generate" disabled="@(Start < S.Today || required == 0)">
+                    <Icon Name="sparkles" /> @(draft.Count == 0 ? "Generate draft" : "Rebalance draft")
+                </button>
+                @if (draft.Count > 0)
+                {
+                    <button class="btn" @onclick="ValidateDraft">Validate</button>
+                    @if (draft.Any(d => d.Pinned))
+                    {
+                        <button class="btn" @onclick="ResetPins">Clear pins</button>
+                    }
+                    @if (!S.Policy.PublicationReview || managing)
+                    {
+                        <button class="btn" @onclick="Publish" disabled="@(Start < S.Today)">
+                            <Icon Name="check" /> @(S.Policy.PublicationReview ? "Approve and publish" : "Publish roster")
+                        </button>
+                    }
+                    else { <span class="tag warn">Independent manager review required</span> }
+                }
+                <span class="tag">@published.Count published · @draft.Count drafted · @required required</span>
+            </div>
+            <small class="muted">Changing an assignee pins that person and rebalances the remaining seats. Only a published roster reaches employees.</small>
+            @if (draft.Count > 0 && managing && S.Policy.PublicationReview)
+            {
+                <details><summary>Return this draft</summary>
+                    <label>What needs to change?<input @bind="reason" maxlength="300" /></label>
+                    <button class="btn danger" @onclick="ReturnDraft">Return for revision</button>
+                </details>
+            }
+        </section>
+        @if (open.Count == 0)
+        {
+            <p class="panel">No operating days in this period. Choose another start date.</p>
+        }
+        @foreach (var day in open)
+        {
+            var rows = Scheduling.Required(S, day, Team).OrderBy(r => r.Start).ThenBy(r => r.Name).ToList();
+            var staff = S.People.Where(p => p.UnitId == Team && S.Working(p, day)).OrderBy(p => p.Name).ToList();
+            var issue = Scheduling.Check(S, day, Team);
+            <section class="panel stack">
+                <div class="page-head">
+                    <div>
+                        <div class="eyebrow">@day.ToString("dddd")</div>
+                        <h2>@day.ToString("d MMMM yyyy")</h2>
+                    </div>
+                    <div class="actions">
+                        <span class="tag">@staff.Count(p => S.Status(p, day) == "Office") on site</span>
+                        <span class="tag blue">@staff.Count(p => S.Status(p, day) == "WFH") WFH</span>
+                        <span class="tag">@staff.Count(p => S.Status(p, day) == "Away") away</span>
+                        <span class="tag @(issue == null ? "good" : "warn")">@(issue == null ? "Coverage feasible" : "Review coverage")</span>
+                    </div>
+                </div>
+                @if (issue != null) { <p role="alert">@issue</p> }
+                @if (rows.Count == 0) { <p class="muted">No operational roles required.</p> }
+                else
+                {
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Role</th><th>Shift</th><th>Published</th><th>Draft</th><th>Revision</th></tr></thead>
+                            <tbody>
+                            @foreach (var role in rows)
+                            {
+                                @foreach (var n in Enumerable.Range(1, role.Count))
+                                {
+                                    var row = draft.FirstOrDefault(d => d.Date == day && d.RoleId == role.Id && d.Seat == n);
+                                    var old = published.FirstOrDefault(d => d.Date == day && d.RoleId == role.Id && d.Seat == n);
+                                    <tr>
+                                        <th scope="row">@role.Name @(role.Count > 1 ? $"· {n}" : "")<br /><small class="muted">@(role.OnSite ? "On site" : "Remote eligible")</small></th>
+                                        <td>@Scheduling.Time(role.Start)–@Scheduling.Time(role.End)</td>
+                                        <td>@(old == null ? "Unpublished" : S.Person(old.PersonId).Name)</td>
+                                        @if (row == null)
+                                        {
+                                            <td>—</td><td>@(old == null ? "—" : $"v{old.Version}")</td>
+                                        }
+                                        else
+                                        {
+                                            <td>
+                                                <select @key="row.Id" aria-label="@($"Assign {role.Name} seat {n} on {day:d MMM}")"
+                                                    value="@row.PersonId" @onchange="e => Assign(row.Id, e.Value?.ToString())">
+                                                    @foreach (var p in staff.Where(p => Scheduling.Qualified(p, day, role.Skill)))
+                                                    {
+                                                        <option value="@p.Id">@p.Name · @S.Status(p, day)</option>
+                                                    }
+                                                </select>
+                                            </td>
+                                            <td><span class="tag blue">v@(row.Version)</span>
+                                                @if (row.Pinned) { <button class="btn" @onclick="() => Assign(row.Id, null)">Unpin</button> }
+                                                else if (old != null && old.PersonId != row.PersonId) { <span class="tag warn">Changed</span> }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                <details>
+                    <summary>Skills and availability · @staff.Count employees</summary>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Employee</th><th>Location</th><th>Skills</th><th>Shift</th><th>Daily limit</th></tr></thead>
+                            <tbody>
+                            @foreach (var p in staff)
+                            {
+                                <tr><th scope="row">@p.Name</th><td>@S.Status(p, day)</td>
+                                    <td>@(p.QualifiedUntil < day ? "Expired" : string.Join(", ", p.Skills))</td>
+                                    <td>@Scheduling.Time(p.Start)–@Scheduling.Time(p.End)</td><td>@p.MaxMinutes min</td></tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+        }
+    </div>
+}
+@code {
+    [SupplyParameterFromQuery(Name="unit")] public string? UnitKey { get; set; }
+    [SupplyParameterFromQuery(Name="date")] public string? DateKey { get; set; }
+    private string? selected;
+    private DateOnly? chosen;
+    private string reason = "";
+    private int Span { get; set; } = 1;
+    private Unit[] Units => S.Units.Where(x => x.Active && Me.CanManage(x.Id)).ToArray();
+    private string Team
+    {
+        get => Units.FirstOrDefault(x => x.Id == (selected ?? UnitKey))?.Id ?? Units.FirstOrDefault()?.Id ?? "";
+        set => selected = value;
+    }
+    private DateOnly Start
+    {
+        get => chosen ?? (DateOnly.TryParse(DateKey, out var d) ? d :
+            Enumerable.Range(0, 15).Select(i => S.Today.AddDays(i)).FirstOrDefault(d => S.Open(Team,d), S.Today));
+        set => chosen = value;
+    }
+
+    private Task SavePeriod(Action<State,string,DateOnly,int> action, string success)
+    {
+        var (unit, start, length) = (Team, Start, Span);
+        return Save(s => action(s, unit, start, length), success);
+    }
+    private Task Generate() => SavePeriod((s,u,d,n) => Scheduling.Draft(s, u, d, n), "Draft saved. Review assignments before publication.");
+    private Task ResetPins() => SavePeriod((s,u,d,n) => Scheduling.Draft(s, u, d, n, clearPins:true), "Pins cleared and coverage rechecked.");
+    private Task Assign(string id, string? person) => SavePeriod((s,u,d,n) => Scheduling.Draft(s, u, d, n, id, person),
+        person == null ? "Pin removed." : "Assignment pinned and coverage rechecked.");
+    private Task Publish() => SavePeriod((s,u,d,n) => Scheduling.Publish(s, u, d, n, approve: true), "Roster published. Affected employees notified.");
+    private Task ReturnDraft()
+    {
+        var note = reason;
+        return SavePeriod((s,u,d,n) => Scheduling.Reject(s, u, d, n, note), "Draft returned.");
+    }
+    private void ValidateDraft()
+    {
+        var rows = S.Duties.Where(d => d.Status == "Draft" && d.UnitId == Team && d.Date >= Start && d.Date < Start.AddDays(Span)).ToList();
+        var result = Scheduling.Evaluate(S, Start, Team, Span, revise: true, pins: rows);
+        Error = result.Error ?? (result.Duties.Count != rows.Count ? "Generate a complete draft before publishing." : "");
+        Message = Error.Length == 0 ? "The draft covers every required position." : "";
+    }
+}

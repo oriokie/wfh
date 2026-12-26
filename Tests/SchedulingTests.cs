@@ -222,4 +222,82 @@ public sealed class SchedulingTests
         Assert.Throws<RuleException>(() => Scheduling.SaveTask(s, new() { UnitId = Unit }));
         Assert.Empty(Scheduling.Forecast(s, Monday, 7));
     }
+
+    [Fact]
+    public void Emergency_can_be_repaired_by_releasing_the_task_with_a_reason()
+    {
+        var s = Scenario();
+        var task = Scheduling.SaveTask(s, new() { Name="Report", UnitId=Unit, Date=Monday, Count=1 });
+        var team = Scheduling.Recommend(s, task).Team;
+        Scheduling.ConfirmTask(s, task.Id, team);
+        var unavailable = team.Single();
+        s.Requests.Add(new() { Kind="Leave", PersonId=unavailable, Dates=[Monday], Status="Planned", Emergency=true });
+        Assert.NotNull(Scheduling.Check(s, Monday, Unit));
+        Assert.Throws<RuleException>(() => Scheduling.ReturnTask(s, task.Id, ""));
+        s.Me = s.People[3];
+        Assert.Throws<RuleException>(() => Scheduling.ReturnTask(s, task.Id, "Reassign"));
+        s.Me = s.People[0];
+        Scheduling.ReturnTask(s, task.Id, "Reassign after absence");
+        Assert.True(task.Status == "Draft" && task.People.Count == 0);
+        Assert.Contains(s.History, h => h.Action == "Task returned to draft" && h.Detail.Contains("Reassign after absence"));
+        Assert.Contains(s.Notices, n => n.PersonId == unavailable && n.Text.Contains("released"));
+        Assert.Null(Scheduling.Check(s, Monday, Unit));
+        var alternate = Scheduling.Recommend(s, task);
+        Assert.Null(alternate.Error);
+        Assert.DoesNotContain(unavailable, alternate.Team);
+    }
+
+    [Fact]
+    public void Completed_work_uses_daily_minutes_preserves_elapsed_time_and_releases_unused_time()
+    {
+        var s = Scenario();
+        s.Roles.Clear();
+        s.People[0].Skills.Add("Special");
+        s.People[0].MaxMinutes = 100;
+        var task = Scheduling.SaveTask(s, new() { Name="Checks", Skill="Special", UnitId=Unit,
+            Date=Monday, Start=540, End=630 });
+        Scheduling.ConfirmTask(s, task.Id, ["0"]);
+        s.UtcNow = s.Now = Monday.ToDateTime(new TimeOnly(10,0));
+        Scheduling.CompleteTask(s, task.Id, 60);
+        var next = new WorkItem { Name="Next", UnitId=Unit, Date=Monday, Start=600, End=640, Skill="Special" };
+        Assert.Null(Scheduling.Recommend(s, next).Error);
+        next.End = 641;
+        Assert.NotNull(Scheduling.Recommend(s, next).Error);
+        next.Start = 565;
+        next.End = 600;
+        Assert.NotNull(Scheduling.Evaluate(s, Monday, Unit, additional: [next]).Error);
+        Assert.Throws<RuleException>(() => Scheduling.ConfirmTask(s,
+            Scheduling.SaveTask(s, next).Id, ["0"]));
+    }
+
+    [Fact]
+    public void Staggered_shift_gaps_are_checked_even_without_explicit_role_demand()
+    {
+        var s = Scenario(2);
+        s.Roles.Clear();
+        s.People[0].End = 720;
+        s.People[1].Start = 780;
+        Assert.Contains("12:00", Scheduling.Check(s, Monday, Unit));
+        s.People[1].Start = 720;
+        Assert.Null(Scheduling.Check(s, Monday, Unit));
+        s.Requests.Add(Remote("1"));
+        Assert.Contains("12:00", Scheduling.Check(s, Monday, Unit));
+        s.Unit(Unit).MinOffice = 0;
+        Assert.Null(Scheduling.Check(s, Monday, Unit));
+        s.Unit(Unit).MinStaff = 2;
+        Assert.Contains("09:00", Scheduling.Check(s, Monday, Unit));
+    }
+
+    [Fact]
+    public void Inactive_units_cannot_commit_assignments()
+    {
+        var s = Scenario();
+        var task = Scheduling.SaveTask(s, new() { Name="Report", UnitId=Unit, Date=Monday });
+        var draft = Scheduling.Draft(s, Unit, Monday, 1);
+        s.Unit(Unit).Active = false;
+        Assert.Throws<RuleException>(() => Scheduling.Draft(s, Unit, Monday, 1));
+        Assert.Throws<RuleException>(() => Scheduling.Publish(s, Unit, Monday, 1));
+        Assert.Throws<RuleException>(() => Scheduling.ConfirmTask(s, task.Id, ["2"]));
+        Assert.All(draft.Duties, d => Assert.Equal("Draft", d.Status));
+    }
 }

@@ -1,5 +1,4 @@
 using Google.OrTools.Sat;
-using System.Globalization;
 
 namespace Workforce;
 
@@ -43,6 +42,31 @@ public static class Scheduling
         public List<Decision> Choices { get; } = [];
         public Dictionary<(DateOnly Day, string Person), BoolVar> Home { get; } = [];
 
+        public Dictionary<(DateOnly Day, string Person), int> Used { get; } = [];
+        public List<(DateOnly Day, string Person, int Start, int End)> Elapsed { get; } = [];
+
+        // Keep elapsed time separate from effort. Finishing early releases the unused
+        // interval but never restores minutes that have already been worked.
+        public void RecordWork(State state, WorkItem task)
+        {
+            int end = task.End;
+            if (task.CompletedAt is { } done)
+            {
+                var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(done, DateTimeKind.Utc),
+                    TimeZoneInfo.FindSystemTimeZoneById(state.Policy.Zone));
+                if (DateOnly.FromDateTime(local) == task.Date)
+                    end = Math.Min(end, (int)Math.Ceiling(local.TimeOfDay.TotalMinutes));
+            }
+            int count = task.People.Count;
+            for (int n = 0; n < count; n++)
+            {
+                var key = (task.Date, task.People[n]);
+                int effort = task.ActualMinutes / count + (n < task.ActualMinutes % count ? 1 : 0);
+                Used[key] = Used.GetValueOrDefault(key) + effort;
+                if (end > task.Start) Elapsed.Add((task.Date, task.People[n], task.Start, end));
+            }
+        }
+
         public void AddSeat(Seat seat, List<string> candidates)
         {
             Seats.Add(seat);
@@ -69,9 +93,11 @@ public static class Scheduling
         foreach (var group in chosen.GroupBy(c => (c.Seat.Day, c.Person)))
         {
             var duties = group.Select(c => c.Seat).ToList();
-            if (duties.Sum(x => x.End - x.Start) > limit(group.Key.Person)) return bad;
+            if (duties.Sum(x => x.End - x.Start) + model.Used.GetValueOrDefault(group.Key) > limit(group.Key.Person)) return bad;
             foreach (var seat in duties)
             {
+                if (model.Elapsed.Any(t => t.Day == seat.Day && t.Person == group.Key.Person &&
+                    Overlap(t.Start, t.End, seat.Start, seat.End))) return bad;
                 if (seat.Locked != null && group.Key.Person != seat.Locked) return bad;
                 if (seat.OnSite && remote.Contains(group.Key)) return bad;
                 if (duties.Any(other => seat != other && clash(seat, other))) return bad;
@@ -90,7 +116,7 @@ public static class Scheduling
                     if (clash(duties[i].Seat, duties[j].Seat))
                         model.Problem.Add(duties[i].Value + duties[j].Value <= 1);
             model.Problem.Add(LinearExpr.Sum(duties.Select(x =>
-                x.Value * (x.Seat.End - x.Seat.Start))) <= limit(group.Key.Person));
+                x.Value * (x.Seat.End - x.Seat.Start))) <= Math.Max(0, limit(group.Key.Person) - model.Used.GetValueOrDefault(group.Key)));
         }
     }
 
@@ -171,9 +197,13 @@ public static class Scheduling
                 .Select(p => model.Home[(day, p.Id)])) <= Math.Min(cap, available.Count - minOffice));
         }
 
+        foreach (var done in s.Tasks.Where(t => t.UnitId == id && t.Date == day && t.Status == "Completed"))
+            model.RecordWork(s, done);
+
         var roles = Required(s, day, id).ToList();
         var rows = (pins ?? []).Where(x => x.UnitId == id && x.Date == day).ToList();
-        if (!unlock && published.Any(x => !roles.Any(r => r.Id == x.RoleId && x.Seat >= 1 && x.Seat <= r.Count)))
+        if (!unlock && published.Count > 0 && (published.Count != roles.Sum(r => r.Count) ||
+            published.Any(x => !roles.Any(r => r.Id == x.RoleId && x.Seat >= 1 && x.Seat <= r.Count))))
             return $"Published roles on {when} no longer match demand. Prepare a replacement roster.";
 
         string? Add(Seat seat, string skill, string label)
@@ -184,6 +214,8 @@ public static class Scheduling
                 (seat.Locked == null || p.Id == seat.Locked) &&
                 (!seat.OnSite || !home.Contains(p.Id)) &&
                 p.Start <= seat.Start && p.End >= seat.End && p.MaxMinutes >= seat.End - seat.Start &&
+                !model.Elapsed.Any(t => t.Day == seat.Day && t.Person == p.Id &&
+                    Overlap(t.Start, t.End, seat.Start, seat.End)) &&
                 Qualified(p, day, skill)).Select(p => p.Id).ToList();
             if (eligible.Count == 0)
                 return $"{when} · {Time(seat.Start)}–{Time(seat.End)}. No eligible {(seat.OnSite ? "on-site " : "")}cover for {label}. Check qualifications and fixed assignments.";
@@ -221,11 +253,10 @@ public static class Scheduling
                 if (issue != null) return issue;
             }
         }
-        // Test each interval where staff presence can change while work is required.
-        var seats = model.Seats.Where(x => x.Day == day && x.Unit == id).ToList();
-        var bounds = available.SelectMany(p => new[] { p.Start, p.End })
-                              .Concat(seats.Select(x => x.Start)).Distinct();
-        foreach (int at in bounds.Where(t => seats.Any(x => x.Start <= t && t < x.End)))
+        // Scheduled shifts define the operating span, including the shifts of staff
+        // who are now absent. Check gaps and staggered handovers even without a role seat.
+        var bounds = active.SelectMany(p => new[] { p.Start, p.End }).Distinct().Order().ToArray();
+        foreach (int at in bounds.SkipLast(1))
         {
             var present = available.Where(p => p.Start <= at && at < p.End).ToList();
             if (present.Count < minStaff || present.Count(p => !home.Contains(p.Id)) < minOffice)
@@ -253,7 +284,8 @@ public static class Scheduling
             var p = s.Person(group.Key);
             int days = group.Select(x => x.Seat.Day).Distinct().Count();
             int capacity = Math.Max(1, days * Math.Min(p.MaxMinutes, p.End - p.Start));
-            model.Problem.Add(1000 * LinearExpr.Sum(group.Select(c => c.Value * (c.Seat.End - c.Seat.Start))) <= peak * capacity);
+            int used = group.Select(x => x.Seat.Day).Distinct().Sum(day => model.Used.GetValueOrDefault((day, p.Id)));
+            model.Problem.Add(1000 * (LinearExpr.Sum(group.Select(c => c.Value * (c.Seat.End - c.Seat.Start))) + Math.Min(used, capacity)) <= peak * capacity);
             int recentTasks = workloads.Count(t => t.People.Contains(p.Id));
             foreach (var c in group)
             {
@@ -496,6 +528,8 @@ public static class Scheduling
 
     public static Coverage Recommend(State s, WorkItem item)
     {
+        if (Elapsed(s, item))
+            return new("The proposed start has passed. Select a future interval.", [], [], false);
         if (item.DependencyId.Length > 0 && !s.Tasks.Any(t => t.Id == item.DependencyId &&
             t.UnitId == item.UnitId && t.Status == "Completed"))
             return new("Complete the prerequisite first.", [], [], false);
@@ -517,6 +551,24 @@ public static class Scheduling
         s.Audit("Task confirmed", $"{id} · {string.Join(", ", result.Team)}");
     }
 
+    private static bool Elapsed(State s, WorkItem item) =>
+        item.Date < s.Today || item.Date == s.Today && item.Start < (int)s.Now.TimeOfDay.TotalMinutes;
+
+    public static void ReturnTask(State s, string id, string reason)
+    {
+        var task = FindTask(s, id);
+        if (task.Status != "Confirmed" || task.Date < s.Today)
+            throw new RuleException("Only confirmed current or future work can be returned to draft.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 300)
+            throw new RuleException("Give a reason up to 300 characters for releasing these assignments.");
+        var former = task.People.ToArray();
+        task.Status = "Draft";
+        task.People = [];
+        foreach (var person in former)
+            s.Notify(person, $"Assignment released · {task.Name} · {task.Date:d MMM}. Check your updated schedule.");
+        s.Audit("Task returned to draft", $"{id} · {task.Date:yyyy-MM-dd} · {string.Join(", ", former)} · {reason.Trim()}");
+    }
+
     public static void CompleteTask(State s, string id, int minutes)
     {
         var task = FindTask(s, id);
@@ -528,6 +580,9 @@ public static class Scheduling
         task.ActualMinutes = minutes;
         task.Status = "Completed";
         foreach (var person in task.People) s.Notify(person, $"Task complete · {task.Name}.");
+        if (Check(s, task.Date, task.UnitId) is { } issue)
+            foreach (var person in s.People.Where(p => p.CanManage(task.UnitId)))
+                s.Notify(person.Id, $"Review coverage after recorded task effort. {issue}");
         s.Audit("Task completed", $"{id} · {minutes} person-minutes");
     }
 
@@ -554,7 +609,8 @@ public static class Scheduling
                 foreach (var task in tasks.Where(t => t.Status == "Draft").OrderBy(t => t.Priority).ThenBy(t => t.Deadline))
                 {
                     scenario.Add(task);
-                    string? conflict = task.DependencyId != "" && !s.Tasks.Any(t => t.Id == task.DependencyId && t.Status == "Completed")
+                    string? conflict = Elapsed(s, task) ? "The start has passed. Select a later interval." :
+                        task.DependencyId != "" && !s.Tasks.Any(t => t.Id == task.DependencyId && t.Status == "Completed")
                         ? "Prerequisite work remains open."
                         : Evaluate(s, day, unit.Id, additional: scenario).Error;
                     if (conflict == null) continue;
