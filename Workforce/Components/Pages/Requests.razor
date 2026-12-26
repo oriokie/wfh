@@ -1,0 +1,252 @@
+@page "/requests"
+@inherits PlannerPage
+<PageTitle>My requests · Workforce</PageTitle>
+
+<div class="page-head">
+    <div>
+        <div class="eyebrow">My schedule</div>
+        <h1>Requests and inbox</h1>
+        <p class="muted">@S.Policy.Zone · Updated @S.Now.ToString("d MMM, HH:mm")</p>
+    </div>
+    <div class="actions">
+        <button class="btn" @onclick="Reload"><Icon Name="refresh-cw" /> Refresh</button>
+        <a href="/plan" class="btn primary"><Icon Name="plus" /> Plan time</a>
+    </div>
+</div>
+<Feedback Error="@Error" Message="@Message" />
+<div class="stack">
+    <div class="actions" role="group" aria-label="Request views">
+        <a class="btn @(View == "mine" ? "primary" : "")" href="/requests">My requests</a>
+        <a class="btn @(View == "inbox" ? "primary" : "")" href="/requests?tab=inbox">
+            <Icon Name="bell" /> Inbox · @Unread unread
+        </a>
+        @if (Supervisor)
+        {
+            <a class="btn @(View == "review" ? "primary" : "")" href="/requests?tab=review">Review · @Reviews.Count()</a>
+            <a class="btn @(View == "emergency" ? "primary" : "")" href="/requests?tab=emergency">Emergency absence</a>
+        }
+    </div>
+
+    @if (View == "inbox")
+    {
+        <section class="panel stack">
+            <div class="page-head">
+                <h2>Inbox</h2>
+                <button class="btn" @onclick="MarkRead" disabled="@(Unread == 0)">Mark all as read</button>
+            </div>
+            @if (!Notices.Any()) { <p class="muted">Your inbox is clear. Booking and assignment updates will appear here.</p> }
+            @foreach (var note in Notices.Take(count))
+            {
+                <article class="stack" @key="note.Id">
+                    <div class="actions">
+                        @if (!note.Read) { <span class="tag good">New</span> }
+                        <small class="muted">@note.At.ToString("d MMM yyyy, HH:mm") UTC</small>
+                    </div>
+                    <div>@note.Text</div>
+                </article>
+            }
+            @if (Notices.Count() > count) { <button class="btn" @onclick="() => count += 20">Show earlier notices</button> }
+        </section>
+    }
+    else if (View == "review")
+    {
+        <section class="panel stack">
+            <h2>Operational reviews</h2>
+            <p class="muted">Review coverage only. Employees apply and receive formal leave decisions in the corporate leave system.</p>
+            @if (!Reviews.Any()) { <p>No decisions are waiting for you.</p> }
+        </section>
+        @foreach (var request in Reviews)
+        {
+            var person = S.Person(request.PersonId);
+            var original = S.Requests.FirstOrDefault(x => x.Id == request.ReplacesId);
+            var elapsed = Bookings.NeedsReconciliation(S, request);
+            <section class="panel stack" @key="request.Id">
+                <div class="page-head">
+                    <div>
+                        <div class="eyebrow">@S.Unit(person.UnitId).Name · #@request.Sequence</div>
+                        <h2>@person.Name · @(request.Exception ? "Late WFH exception" : "Planned leave")</h2>
+                    </div>
+                    <span class="tag warn">@(request.Escalated ? "Escalated" : request.Status)</span>
+                </div>
+                <p>@Period(request) · @request.Dates.Count working day(s) · Due @request.ReviewDue?.ToString("d MMM, HH:mm")</p>
+                @if (original != null) { <p>Change from @Period(original). Only the original dates are held.</p> }
+                @if (request.Exception) { <p>@request.Reason</p> }
+                <div class="actions">
+                    <a href="/calendar?date=@Iso(request.Start)&unit=@person.UnitId">Inspect coverage</a>
+                    @if (deciding != request.Id)
+                    {
+                        <button class="btn primary" @onclick="() => BeginDecision(request.Id)">Review request</button>
+                    }
+                </div>
+                @if (deciding == request.Id)
+                {
+                    @if (elapsed)
+                    {
+                        <p>This reservation has started. Verify the record before closing the review. Started days stay reserved and any future dates will be released.</p>
+                    }
+                    <label>@(elapsed ? "Reconciliation reference shared with the employee" : "Reason shared with the employee")
+                        <input maxlength="350" @bind="decision" placeholder="Explain the operational decision" />
+                    </label>
+                    <div class="actions">
+                        @if (elapsed)
+                        {
+                            <button class="btn primary" @onclick="() => Reconcile(request.Id)">Retain started days and release the rest</button>
+                        }
+                        else
+                        {
+                            <button class="btn primary" @onclick="() => Decide(request.Id, true)">Recheck and confirm</button>
+                            <button class="btn danger" @onclick="() => Decide(request.Id, false)">Decline</button>
+                        }
+                        <button class="btn" @onclick="() => deciding = null">Back</button>
+                    </div>
+                }
+            </section>
+        }
+    }
+    else if (View == "emergency")
+    {
+        <section class="panel stack">
+            <h2>Record an actual absence</h2>
+            <p>This flags the employee as away even if cover is insufficient. An existing WFH place is released. Check the roster immediately and reconcile leave in the corporate system.</p>
+            <div class="fields">
+                <label>Employee
+                    <select @bind="employee">
+                        <option value="">Choose a team member</option>
+                        @foreach (var p in S.People.Where(p => p.Id != Me.Id && p.Active && Me.CanManage(p.UnitId)).OrderBy(p => p.Name))
+                        {
+                            <option value="@p.Id">@p.Name · @S.Unit(p.UnitId).Name</option>
+                        }
+                    </select>
+                </label>
+                <label>Workday<input type="date" @bind="Day" min="@Iso(S.Today)" /></label>
+            </div>
+            <label>Operational reason · no personal or medical details
+                <input @bind="incident" maxlength="350" placeholder="For example, unplanned absence confirmed by duty lead" />
+            </label>
+            <div class="actions">
+                <button class="btn danger" @onclick="RecordAbsence" disabled="@(employee == "")">Record absence and alert supervisors</button>
+            </div>
+        </section>
+        @foreach (var item in S.Requests.Where(x => x.Emergency && x.Holds && x.Start >= S.Today && Me.CanManage(S.Person(x.PersonId).UnitId)).OrderBy(x => x.Start))
+        {
+            var person = S.Person(item.PersonId);
+            var issue = Scheduling.Check(S, item.Start, person.UnitId);
+            <section class="panel stack">
+                <h2>@person.Name · @Period(item)</h2>
+                <span class="tag @(issue == null ? "good" : "warn")">@(issue ?? "Coverage feasible")</span>
+                <a href="/roster?date=@Iso(item.Start)&unit=@person.UnitId">Review roster</a>
+            </section>
+        }
+    }
+    else
+    {
+        <section class="panel stack">
+            <div class="page-head">
+                <h2>My requests</h2>
+                <label>Show
+                    <select @bind="filter">
+                        <option value="active">Current and upcoming</option>
+                        <option value="queue">Waiting queue</option>
+                        <option value="all">All records</option>
+                    </select>
+                </label>
+            </div>
+            <small class="muted">Leave entries reserve planning capacity. Apply, change or cancel formal leave in the corporate leave system.</small>
+            @if (!Mine.Any()) { <p>No matching requests. <a href="/plan">Plan time</a></p> }
+        </section>
+        @foreach (var r in Mine.Take(count))
+        {
+            <article class="panel stack" @key="r.Id">
+                <div class="page-head">
+                    <div>
+                        <div class="eyebrow">#@r.Sequence · @(r.Emergency ? "Emergency absence" : r.Kind == "WFH" ? "Work from home" : r.LeaveType)</div>
+                        <h2>@Period(r)</h2>
+                    </div>
+                    <span class="tag @(Bookings.Waiting(r) || Bookings.Pending(r) ? "warn" : r.Holds ? "good" : "")">@r.Status</span>
+                </div>
+                @if (r.Status == "Waitlisted")
+                {
+                    <div class="actions"><b>Position @Bookings.Position(S, r)</b><span class="muted">No new place held. Eligibility is checked again before automatic placement.</span></div>
+                    @if (r.ReleaseAt > S.Now)
+                    {
+                        <p>Priority score @r.PriorityScore · Release @r.ReleaseAt?.ToString("ddd d MMM, HH:mm"). Lower scores go first, then receipt order. Your position can change.</p>
+                    }
+                    else
+                    {
+                        <p>Earlier eligible requests go first. Blocked dates or roles can change who gets a place.</p>
+                    }
+                }
+                @if (r.Status == "Checking") { <p>Coverage check in progress. No new place is held.</p> }
+                @if (Bookings.Pending(r)) { <p>Review due @r.ReviewDue?.ToString("d MMM, HH:mm") @(r.Escalated ? "· Escalated" : "")</p> }
+                @if (r.Resolution != "") { <div>@r.Resolution</div> }
+                @if (r.ReviewReason != "") { <div><b>Decision reason</b> · @r.ReviewReason</div> }
+                <small class="muted">Submitted @r.SubmittedAt.ToString("d MMM yyyy, HH:mm") · @r.Dates.Count workday(s) · Policy v@(r.PolicyVersion)</small>
+                <div class="actions">
+                    @if (Bookings.Editable(S, r)) { <a class="btn" href="/plan?edit=@r.Id">Change dates</a> }
+                    @if (Bookings.CanCancel(S, r))
+                    {
+                        @if (cancelling == r.Id)
+                        {
+                            <p>@(r.Holds ? "Release these dates and any related pending changes?" : "Withdraw this request? Any original booking stays in place.")</p>
+                            <button class="btn danger" @onclick="() => Cancel(r.Id)">Confirm cancellation</button>
+                            <button class="btn" @onclick="() => cancelling = null">Keep it</button>
+                        }
+                        else
+                        {
+                            <button class="btn" @onclick="() => cancelling = r.Id">@(r.Status == "Waitlisted" ? "Leave queue" : "Cancel request")</button>
+                        }
+                    }
+                </div>
+            </article>
+        }
+        @if (Mine.Count() > count) { <button class="btn" @onclick="() => count += 20">Show more requests</button> }
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+    private bool Supervisor => Me.CanManage(Me.UnitId);
+    private string View => Tab == "inbox" || Supervisor && Tab is "review" or "emergency" ? Tab! : "mine";
+    private string filter = "active", employee = "", decision = "", incident = "";
+    private string? cancelling, deciding;
+    private int count = 20;
+    private DateOnly? day;
+    private DateOnly Day { get => day ?? S.Today; set => day = value; }
+    private IEnumerable<Notice> Notices => S.Notices.Where(n => n.PersonId == Me.Id).OrderByDescending(n => n.At);
+    private int Unread => Notices.Count(n => !n.Read);
+    private IEnumerable<Request> Reviews => S.Requests.Where(r => Bookings.CanReview(S, r)).OrderBy(r => r.ReviewDue);
+    private IEnumerable<Request> Mine => S.Requests.Where(r => r.PersonId == Me.Id &&
+        (filter == "all" || (filter == "queue" ? Bookings.Waiting(r) : r.End >= S.Today &&
+            (r.Holds || Bookings.Waiting(r) || Bookings.Pending(r))))).OrderByDescending(r => r.Sequence);
+    private static string Period(Request r) => r.Start.ToString("ddd d MMM yyyy") + (r.Start == r.End ? "" : $" – {r.End:ddd d MMM yyyy}");
+    private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private Task MarkRead() => Save(Bookings.ReadNotices, "All notices marked as read.");
+    private void BeginDecision(string id) { deciding = id; decision = ""; }
+    private async Task Decide(string id, bool approve)
+    {
+        var reason = decision;
+        if (await Save(s => Bookings.Review(s, id, approve, reason), approve ? "Coverage confirmed." : "Request declined."))
+            deciding = null;
+    }
+    private async Task Reconcile(string id)
+    {
+        var evidence = decision;
+        if (await Save(s => Bookings.Reconcile(s, id, evidence), "Started days retained. Any future days released."))
+            deciding = null;
+    }
+    private async Task Cancel(string id)
+    {
+        if (await Save(s => Bookings.Cancel(s, id), "Request cancelled.")) cancelling = null;
+    }
+    private async Task RecordAbsence()
+    {
+        var person = employee;
+        var date = Day;
+        var reason = incident;
+        if (await Save(s => Bookings.Emergency(s, person, date, reason), "Emergency absence recorded. Review coverage below."))
+        {
+            employee = incident = "";
+            day = null;
+        }
+    }
+}
