@@ -92,7 +92,7 @@ public static class Bookings
         && !s.Requests.Any(t => t.ReplacesId == r.Id && (Waiting(t) || Pending(t)));
 
     public static bool CanReview(State s, Request r) => Pending(r) && s.Me.Id != r.PersonId &&
-        s.Me.CanManage(s.Person(r.PersonId).UnitId);
+        s.Me.CanManage(s.Person(r.PersonId).UnitId) && (!r.Exception || !s.Policy.ManagerExceptions || s.Me.Access=="Manager");
 
     public static bool NeedsReconciliation(State s, Request r)
     {
@@ -194,7 +194,7 @@ public static class Bookings
                 if (days < period.Count()) return new(false, $"Only {days:0.##} planning days available in {period.Key}.");
             }
         }
-        if (r.ReviewRequired && !s.People.Any(x => x.Id != p.Id && x.CanManage(p.UnitId)))
+        if (r.ReviewRequired && !s.People.Any(x => x.Id != p.Id && x.CanManage(p.UnitId) && (!r.Exception || !s.Policy.ManagerExceptions || x.Access=="Manager")))
             return new(false, "No independent reviewer is available. Contact your administrator.");
 
         // Validate the complete replacement with its original hold credited once.
@@ -312,7 +312,7 @@ public static class Bookings
         if (review)
         {
             item.ReviewDue = s.Now.AddHours(s.Policy.ReviewHours);
-            foreach (var reviewer in s.People.Where(p => p.Id != employee.Id && p.CanManage(employee.UnitId)))
+            foreach (var reviewer in s.People.Where(p => p.Id != employee.Id && p.CanManage(employee.UnitId) && (!item.Exception || !s.Policy.ManagerExceptions || p.Access=="Manager")))
                 s.Notify(reviewer.Id, $"Review needed for {employee.Name} · {Label(item)}.");
         }
         s.Notify(item.PersonId, $"{(promoted ? "Promoted from queue · " : "")}{Label(item)} · {item.Status}. {item.Resolution}");

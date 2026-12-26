@@ -17,6 +17,7 @@ public class Policy : Entity
     public int HistoryWeeks { get; set; } = 8;
     public int ReleaseDays { get; set; } = 2;
     public bool LeaveReview { get; set; }
+    public bool ManagerExceptions {get;set;} = true;
     public bool PublicationReview { get; set; }
     public int ReviewHours { get; set; } = 48;
     public string LeaveUrl { get; set; } = "";
@@ -160,3 +161,17 @@ public class AuditEntry : Entity
     public int Version { get; set; }
 }
 public class RuleException(string message) : Exception(message);
+public class StaffingChange : Entity
+{
+    public string UnitId {get;set;}="";
+    public DateOnly Date {get;set;}
+    public int Cap {get;set;}
+    public string Proposer {get;set;}="";
+    public string Reason {get;set;}="";
+    public int PolicyVersion {get;set;}
+    public string Status {get;set;}="Pending";
+    public string Reviewer {get;set;}="";
+    public string Decision {get;set;}="";
+    public DateTime Submitted {get;set;}
+    public DateTime? Decided {get;set;}
+}

@@ -1,0 +1,73 @@
+@page "/exceptions"
+@inherits PlannerPage
+<PageTitle>Staffing exceptions · Workforce</PageTitle>
+<div class="page-head"><div><div class="eyebrow">Operational review</div><h1>Staffing exceptions</h1></div>
+<a class="btn" href="/requests">Back to requests</a></div>
+<Feedback Error="@Error" Message="@Message" />
+@if(Teams.Length==0)
+{
+    <div class="panel">Unit management access required.</div>
+}
+else
+{
+    <div class="cols">
+        <section class="panel stack">
+            <h2>Propose a temporary limit</h2>
+            <p class="muted">Adjust one unit’s WFH limit for one day. Department limits, required staffing, qualifications and weekly entitlement remain in force.</p>
+            <label>Unit<select @bind="UnitId">@foreach(var team in Teams){<option value="@team.Id">@team.Name</option>}</select></label>
+            <label>Operating date<input type="date" @bind="Date" /></label>
+            <label>Requested WFH limit<input type="number" min="0" max="@S.Policy.DailyCap" @bind="cap" /></label>
+            <small>Current unit limit @(S.Rule(UnitId,Date)?.WfhCap??S.Unit(UnitId).WfhCap) · Department limit @S.Policy.DailyCap</small>
+            <label>Operational reason<textarea maxlength="300" @bind="reason"></textarea></label>
+            <div class="actions"><button class="btn primary" @onclick="Propose">Send for review</button></div>
+        </section>
+        <div class="stack">
+            <h2>Decisions</h2>
+            @if(!Rows.Any()){<div class="panel muted">No proposals yet.</div>}
+            @foreach(var item in Rows)
+            {
+                <article class="panel stack" @key="item.Id">
+                    <div class="section-title"><strong>@S.Unit(item.UnitId).Name · @item.Date.ToString("d MMM yyyy")</strong><span class="tag">@item.Status</span></div>
+                    <p>@S.Person(item.Proposer).Name proposed @item.Cap remote places. @item.Reason</p>
+                    @if(item.Status=="Pending" && Exceptions.Eligible(S,Me,item))
+                    {
+                        <label>Decision reason<textarea maxlength="300" @bind="reasons[item.Id]"></textarea></label>
+                        <div class="actions">
+                            <button class="btn primary" @onclick="()=>Decide(item.Id,true)">Check and accept</button>
+                            <button class="btn danger" @onclick="()=>Decide(item.Id,false)">Decline</button>
+                        </div>
+                    }
+                    else if(item.Decision!=""){<p class="muted">@item.Decision</p>}
+                </article>
+            }
+        </div>
+    </div>
+}
+@code{
+    private Unit[] Teams=>S.Units.Where(u=>u.Active && Me.CanManage(u.Id)).ToArray();
+    private string? unit;
+    private string UnitId {get=>unit??Teams[0].Id;set=>unit=value;}
+    private DateOnly? date;
+    private DateOnly Date {get=>date??State.Monday(S.Today).AddDays(7);set=>date=value;}
+    private string reason="";
+    private int cap=2;
+    private Dictionary<string,string> reasons=new();
+    private List<StaffingChange> Rows
+    {
+        get {
+            var rows=S.Changes.Where(x=>Me.CanManage(x.UnitId)).OrderByDescending(x=>x.Submitted).ToList();
+            foreach(var item in rows)reasons.TryAdd(item.Id,"");
+            return rows;
+        }
+    }
+    private async Task Propose()
+    {
+        var input=(UnitId,Date,cap,reason);
+        if(await Save(s=>Exceptions.Propose(s,input.UnitId,input.Date,input.cap,input.reason),"Proposal recorded for independent review."))reason="";
+    }
+    private Task Decide(string id,bool approve)
+    {
+        var note=reasons[id];
+        return Save(s=>Exceptions.Decide(s,id,approve,note),"Decision recorded.");
+    }
+}

@@ -11,6 +11,7 @@ public class State
     public List<Duty> Duties { get; set; } = [];
     public List<WorkItem> Tasks { get; set; } = [];
     public List<LeaveAccount> Accounts { get; set; } = [];
+    public List<StaffingChange> Changes {get;set;}=[];
     public List<Request> Requests { get; set; } = [];
     public List<Notice> Notices { get; set; } = [];
     public List<AuditEntry> History { get; set; } = [];

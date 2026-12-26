@@ -21,6 +21,7 @@ public class DayClaim
 
 public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(options)
 {
+    public DbSet<StaffingChange> Changes => Set<StaffingChange>();
     public DbSet<Policy> Policies => Set<Policy>();
     public DbSet<Unit> Units => Set<Unit>();
     public DbSet<Person> People => Set<Person>();
@@ -40,6 +41,7 @@ public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(opti
     {
         foreach(var t in m.Model.GetEntityTypes().Where(t=>typeof(Entity).IsAssignableFrom(t.ClrType)).ToList())
             m.Entity(t.ClrType).Property("Id").HasMaxLength(64).ValueGeneratedNever();
+        m.Entity<StaffingChange>().HasOne<Unit>().WithMany().HasForeignKey(x=>x.UnitId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<Policy>().Property(x=>x.Revision).IsConcurrencyToken();
         m.Entity<Person>().Property(x=>x.Subject).HasMaxLength(100);
         m.Entity<Person>().HasIndex(x=>x.Subject).IsUnique();
