@@ -22,6 +22,21 @@ public sealed class SchedulingTests
         new() { PersonId = who, Status = "Confirmed", Kind = "WFH", Dates = [date ?? Monday] };
 
     [Fact]
+    public void Rotation_preference_changes_the_tiebreak_without_raising_daily_limits()
+    {
+        var s = Scenario(2);
+        s.Roles.RemoveAt(1);
+        s.People[1].MaxMinutes = 240;
+        s.Duties.Add(new() { UnitId=Unit, RoleId="Inputter", Date=Monday.AddDays(-7), PersonId="0", Status="Published" });
+        string Assigned() => Assert.Single(Scheduling.Evaluate(s,Monday,Unit,revise:true).Duties).PersonId;
+        Assert.Equal("0",Assigned());
+        s.Policy.PreferRotation=true;
+        Assert.Equal("1",Assigned());
+        s.People[1].MaxMinutes = 120;
+        Assert.Equal("0",Assigned());
+    }
+
+    [Fact]
     public void Distinct_people_are_required_even_when_every_role_has_a_candidate()
     {
         var s = Scenario(3);

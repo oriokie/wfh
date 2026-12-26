@@ -1,3 +1,11 @@
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
 CREATE TABLE [Commands] (
     [Number] bigint NOT NULL IDENTITY,
     [Key] nvarchar(90) NOT NULL,
@@ -62,6 +70,7 @@ CREATE TABLE [Policies] (
     [PublicationReview] bit NOT NULL,
     [ReviewHours] int NOT NULL,
     [LeaveUrl] nvarchar(max) NOT NULL,
+    [PreferRotation] bit NOT NULL,
     [RotationWeeks] int NOT NULL,
     CONSTRAINT [PK_Policies] PRIMARY KEY ([Id])
 );

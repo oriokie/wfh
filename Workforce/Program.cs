@@ -25,7 +25,12 @@ builder.Services.AddSingleton(new RunMode(demo,readOnly));
 var app=builder.Build();
 await using(var db=await app.Services.GetRequiredService<IDbContextFactory<WorkforceDb>>().CreateDbContextAsync())
 {
-    if(generate){Console.Write(db.Database.GenerateCreateScript());return;}
+    if(generate)
+    {
+        Console.WriteLine("SET QUOTED_IDENTIFIER ON;\nSET ANSI_NULLS ON;\nSET ANSI_PADDING ON;\nSET ANSI_WARNINGS ON;\nSET CONCAT_NULL_YIELDS_NULL ON;\nSET ARITHABORT ON;\nSET NUMERIC_ROUNDABORT OFF;\nGO");
+        Console.Write(db.Database.GenerateCreateScript());
+        return;
+    }
     await Seed.Initialize(db,demo,builder.Configuration);
 }
 app.UseStaticFiles();

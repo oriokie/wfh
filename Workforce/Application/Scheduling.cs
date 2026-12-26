@@ -282,7 +282,7 @@ public static class Scheduling
     // and prefer workers with fewer recent comparable duties. No penalty relaxes a rule.
     private static void Balance(State s, Model model, DateOnly first, bool task)
     {
-        var history = first.AddDays(-7 * Math.Clamp(s.Policy.RotationWeeks, 1, 52));
+        var history = first.AddDays(-7 * Math.Clamp(s.Policy.RotationWeeks, 1, 104));
         var prior = s.Duties.Where(d => d.Status == "Published" && d.Date >= history && d.Date < first).ToList();
         var workloads = s.Tasks.Where(t => t.Status is "Completed" or "Confirmed" or "Interrupted" &&
             t.Date >= history && t.Date < first).ToList();
@@ -323,7 +323,9 @@ public static class Scheduling
             }
         }
         long weight = 1L + 370L * model.Seats.Count;
-        model.Problem.Minimize(LinearExpr.Sum(changed) * (1001 * weight) + peak * weight + LinearExpr.Sum(costs));
+        var rotation = LinearExpr.Sum(costs);
+        var balance = s.Policy.PreferRotation ? rotation * 1001 + peak : peak * weight + rotation;
+        model.Problem.Minimize(LinearExpr.Sum(changed) * (1001 * weight) + balance);
     }
 
     public static Coverage Evaluate(State s, DateOnly date, string unitId,

@@ -8,7 +8,8 @@
     var requests=S.Requests.Where(r=>r.PersonId==Me.Id).ToList();
     var pending=requests.Where(Bookings.Waiting).ToList();
     var wfh=requests.FirstOrDefault(r=>r.Kind=="WFH" && r.Holds && week.Contains(r.Start));
-    var balances=S.Accounts.Where(a=>a.PersonId==Me.Id && a.Year==start.Year).OrderBy(a=>a.LeaveType).ToList();
+    var balanceYear=week.Contains(S.Today)?S.Today.Year:start.Year;
+    var balances=S.Accounts.Where(a=>a.PersonId==Me.Id && a.Year==balanceYear).OrderBy(a=>a.LeaveType).ToList();
     var tasks=S.Tasks.Where(t=>t.People.Contains(Me.Id) && t.Status=="Confirmed" && week.Contains(t.Date)).OrderBy(t=>t.Date).ThenBy(t=>t.Start).ToList();
     var reviews=S.Requests.Count(r=>Bookings.CanReview(S,r));
 }

@@ -155,3 +155,5 @@ input:not([type=checkbox],[type=radio]),select,textarea{font-size:16px}
   .nav-shell nav:has(a:nth-child(6)){display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px;height:auto;padding-top:6px}
   .nav-shell nav:has(a:nth-child(6)) a{height:39px;justify-content:center}
 }
+
+.btn[aria-pressed]{transition:none}
