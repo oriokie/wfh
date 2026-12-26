@@ -19,7 +19,7 @@ else
             @foreach (var section in Sections)
             {
                 <button class="btn @(area == section ? "primary" : "")" aria-pressed="@(((area == section)) ? "true" : "false")"
-                    @onclick="() => Switch(section)">@section</button>
+                    @onclick="() => Switch(section)">@(section)</button>
             }
         </div>
         @if (area == "Audit history")

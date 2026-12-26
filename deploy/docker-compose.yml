@@ -1,0 +1,58 @@
+# Workforce behind a TLS proxy on the same host. Only the web port is published, on loopback.
+name: workforce
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  db:
+    image: mariadb:11.8
+    container_name: workforce-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=128M"]
+    mem_limit: 512m
+    environment:
+      MARIADB_DATABASE: workforce
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      WORKFORCE_DB_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - db:/var/lib/mysql
+      # These run once, when the volume is empty.
+      - ../database/001-initial.mariadb.sql:/docker-entrypoint-initdb.d/001-initial.sql:ro
+      - ./grants.sh:/docker-entrypoint-initdb.d/002-grants.sh:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+
+  web:
+    image: ${IMAGE:-ghcr.io/oriokie/wfh:latest}
+    container_name: workforce-web
+    restart: unless-stopped
+    mem_limit: 900m
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      AllowedHosts: ${DOMAIN:?};127.0.0.1
+      # nginx is the only client, so its X-Forwarded-Proto and X-Forwarded-For are trusted.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      Workforce__Demo: "false"
+      Workforce__Database: MariaDb
+      Workforce__FirstAdmin: ${FIRST_ADMIN:-}
+      Workforce__ReadOnly: ${READ_ONLY:-false}
+      ConnectionStrings__Workforce: Server=db;Database=workforce;User=workforce;Password=${DB_PASSWORD:?}
+      Entra__TenantId: ${ENTRA_TENANT_ID:?}
+      Entra__ClientId: ${ENTRA_CLIENT_ID:?}
+      Entra__ClientSecret: ${ENTRA_CLIENT_SECRET:?}
+    ports:
+      - "127.0.0.1:${WEB_PORT:?}:8080"
+    volumes:
+      - keys:/home/app/.aspnet/DataProtection-Keys
+    logging: *logging
+
+volumes:
+  db:
+  keys:

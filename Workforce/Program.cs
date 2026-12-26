@@ -8,13 +8,22 @@ var builder=WebApplication.CreateBuilder(args);
 var demo=builder.IsDemo();
 var connection=builder.Configuration.GetConnectionString("Workforce");
 var generate=args.Contains("--schema");
+var mariaDb=(builder.Configuration["Workforce:Database"] ?? "SqlServer") switch{
+    "SqlServer"=>false,
+    "MariaDb"=>true,
+    _=>throw new InvalidOperationException("Set Workforce:Database to SqlServer or MariaDb.")
+};
 builder.Services.AddHealthChecks();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 if(!generate)builder.AddCorporateAccess();
 builder.Services.AddDbContextFactory<WorkforceDb>(o=>{
-    if(generate || !string.IsNullOrWhiteSpace(connection))o.UseSqlServer(connection ?? "Server=localhost;Database=Workforce");
+    if(generate || !string.IsNullOrWhiteSpace(connection))
+    {
+        if(mariaDb)o.UseMariaDb(connection ?? "Server=localhost;Database=workforce");
+        else o.UseSqlServer(connection ?? "Server=localhost;Database=Workforce");
+    }
     else if(demo)o.UseSqlite(builder.Configuration["Workforce:LocalDb"] ?? "Data Source=workforce.db");
-    else throw new InvalidOperationException("Configure ConnectionStrings:Workforce with SQL Server.");
+    else throw new InvalidOperationException("Configure ConnectionStrings:Workforce.");
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Store>();
@@ -27,7 +36,7 @@ await using(var db=await app.Services.GetRequiredService<IDbContextFactory<Workf
 {
     if(generate)
     {
-        Console.WriteLine("SET QUOTED_IDENTIFIER ON;\nSET ANSI_NULLS ON;\nSET ANSI_PADDING ON;\nSET ANSI_WARNINGS ON;\nSET CONCAT_NULL_YIELDS_NULL ON;\nSET ARITHABORT ON;\nSET NUMERIC_ROUNDABORT OFF;\nGO");
+        if(!mariaDb)Console.WriteLine("SET QUOTED_IDENTIFIER ON;\nSET ANSI_NULLS ON;\nSET ANSI_PADDING ON;\nSET ANSI_WARNINGS ON;\nSET CONCAT_NULL_YIELDS_NULL ON;\nSET ARITHABORT ON;\nSET NUMERIC_ROUNDABORT OFF;\nGO");
         Console.Write(db.Database.GenerateCreateScript());
         return;
     }

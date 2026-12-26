@@ -26,6 +26,8 @@ public sealed class DecisionIntegrationTests : IAsyncLifetime
                 var isolated = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sql) { InitialCatalog = name };
                 options.UseSqlServer(isolated.ConnectionString);
             }
+            else if (Environment.GetEnvironmentVariable("WORKFORCE_TEST_MARIADB") is { Length: > 0 } maria)
+                options.UseMariaDb(new MySqlConnector.MySqlConnectionStringBuilder(maria) { Database = name }.ConnectionString);
             else
             {
                 var path = Path.Combine(Path.GetTempPath(), name + ".db");

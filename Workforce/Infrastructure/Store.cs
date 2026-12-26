@@ -30,7 +30,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
 
     private async Task<State> Snapshot(WorkforceDb db,string? subject,string? personId)
     {
-        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await using var tx=await db.Database.BeginTransactionAsync(db.ReadIsolation());
         var policy=await db.Policies.SingleAsync();
         var now=Utc;
         var s=new State { Policy=policy,UtcNow=now,Now=TimeZoneInfo.ConvertTimeFromUtc(now,TimeZoneInfo.FindSystemTimeZoneById(policy.Zone)),
@@ -101,7 +101,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
                 if(token.Expires<=Utc)throw new RuleException("This decision expired. Refresh before retrying.");
                 try
                 {
-                    await using var tx=await db.Database.BeginTransactionAsync();
+                    await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
                     if(db.ChangeTracker.Entries<Request>().Any(e=>e.State!=EntityState.Unchanged))
                     {
                         var touched=db.ChangeTracker.Entries<Request>().Where(e=>e.State!=EntityState.Unchanged).Select(e=>e.Entity.PersonId).Distinct().ToArray();
@@ -112,7 +112,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
                     await tx.CommitAsync();
                     return;
                 }
-                catch(DbUpdateConcurrencyException) when(attempt<3) { await Task.Delay(20*(attempt+1)); }
+                catch(Exception e) when(attempt<3 && (e is DbUpdateConcurrencyException || MariaDb.Deadlocked(e))) { await Task.Delay(20*(attempt+1)); }
             }
         }
         catch

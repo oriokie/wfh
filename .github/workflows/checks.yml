@@ -33,6 +33,18 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: MariaDB concurrency, recovery and schema
+        run: |
+          docker run -d --name maria -e MARIADB_ROOT_PASSWORD=disposable -p 127.0.0.1:3306:3306 mariadb:11.8
+          for attempt in {1..60}; do
+            docker exec maria healthcheck.sh --connect --innodb_initialized && break
+            sleep 2
+          done
+          WORKFORCE_TEST_MARIADB='Server=127.0.0.1;User=root;Password=disposable' \
+            dotnet test Wfh.slnx --configuration Release --no-build --filter 'FullyQualifiedName~StoreTests|FullyQualifiedName~DecisionIntegrationTests'
+          Workforce__Database=MariaDb dotnet run --project Workforce -c Release --no-build -- --schema > "$RUNNER_TEMP/mariadb.sql"
+          diff -u --strip-trailing-cr database/001-initial.mariadb.sql "$RUNNER_TEMP/mariadb.sql"
+          docker rm -f maria
       - name: SQL Server concurrency and recovery
         run: dotnet test Wfh.slnx --configuration Release --no-build --filter 'FullyQualifiedName~StoreTests|FullyQualifiedName~DecisionIntegrationTests'
       - name: Check SQL migration against the model and initialize the browser database
@@ -73,3 +85,22 @@ jobs:
           IF EXISTS (SELECT * FROM WorkforceBrowser.dbo.Claims EXCEPT SELECT * FROM RestoredPlanner.dbo.Claims) THROW 51002,'Reservation mismatch',1;
           IF (SELECT COUNT(*) FROM RestoredPlanner.dbo.History) <> (SELECT COUNT(*) FROM WorkforceBrowser.dbo.History) THROW 51003,'Audit mismatch',1;
           SQL
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push the container image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker build -f deploy/Dockerfile -t "$image:latest" -t "$image:${GITHUB_SHA::7}" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" .
+          docker push --all-tags "$image"

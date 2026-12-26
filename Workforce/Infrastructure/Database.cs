@@ -1,6 +1,25 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 
 namespace Workforce;
+
+public static class MariaDb
+{
+    // The oldest supported release. A fixed version keeps generated SQL identical on newer servers.
+    private static readonly MariaDbServerVersion Oldest=new(new Version(10,6));
+    public static void UseMariaDb(this DbContextOptionsBuilder options,string connection) => options.UseMySql(connection,Oldest);
+
+    // InnoDB serves a repeatable read from one consistent snapshot without locks. Its serializable
+    // level would turn every read into a shared lock and deadlock against writers. SQL Server and
+    // SQLite need serializable for the same consistent view.
+    public static IsolationLevel ReadIsolation(this WorkforceDb db) =>
+        db.Database.IsMySql() ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable;
+
+    // The server has already rolled the whole transaction back, so repeating the decision is safe.
+    public static bool Deadlocked(Exception e) =>
+        (e as MySqlException ?? e.InnerException as MySqlException)?.ErrorCode==MySqlErrorCode.LockDeadlock;
+}
 
 public class Command
 {

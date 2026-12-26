@@ -2,6 +2,8 @@
 
 ## Corporate setup
 
+To run on a Linux host with Docker, nginx and MariaDB, follow the [deployment guide](deploy/README.md). The steps below describe a SQL Server installation.
+
 1. Build and test the selected revision. Publish the application with `dotnet publish Workforce -c Release -o ./publish`. Run the native solver smoke test on the intended operating system and architecture. Use a dedicated service identity.
 2. Create an empty SQL Server database. Apply [001-initial.sql](database/001-initial.sql) once with a migration identity, for example `sqlcmd -S "$SERVER" -d "$DATABASE" -E -b -i database/001-initial.sql` when using integrated authentication. On failure, diagnose the reported batch and retry against a clean staging database. The script creates tables and indexes. It does not upgrade earlier installations. Subsequent schema changes need a new migration.
 3. Use a separate runtime database principal with only the required read and write grants. Give audit history SELECT and INSERT only. Restrict direct access to the database and backups. Use encrypted SQL transport with certificate validation. Keep secrets and real data outside source control.
@@ -13,7 +15,8 @@
 |---|---|
 | ASPNETCORE_ENVIRONMENT | Production |
 | Workforce__Demo | false. Demo profiles require Development and a demo database. Never proxy a demo service. |
-| ConnectionStrings__Workforce | Dedicated SQL Server connection string with an explicit database |
+| Workforce__Database | SqlServer (default) or MariaDb, version 10.6 or later |
+| ConnectionStrings__Workforce | Dedicated connection string for that server with an explicit database |
 | Entra__TenantId | Directory GUID |
 | Entra__ClientId | Web app client ID |
 | Entra__ClientSecret | Credential supplied by the secret store |

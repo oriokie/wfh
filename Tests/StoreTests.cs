@@ -20,6 +20,9 @@ public class StoreTests : IAsyncLifetime
                 settings.InitialCatalog="WorkforceTest"+Path.GetFileNameWithoutExtension(file).Replace("-","");
                 o.UseSqlServer(settings.ConnectionString);
             }
+            else if(Environment.GetEnvironmentVariable("WORKFORCE_TEST_MARIADB") is { Length: > 0 } maria)
+                o.UseMariaDb(new MySqlConnector.MySqlConnectionStringBuilder(maria)
+                    { Database="WorkforceTest"+Path.GetFileNameWithoutExtension(file).Replace("-","") }.ConnectionString);
             else o.UseSqlite($"Data Source={file};Pooling=False");
         });
         services=servicesCollection.BuildServiceProvider();

@@ -65,4 +65,6 @@ The [checks workflow](.github/workflows/checks.yml) runs a second set of integra
 - [Components](Workforce/Components) contains Blazor views. This is an interactive server application with a single deployment.
 - [Tests](Tests) and [browser](browser) cover the business rules, database and real browser interactions.
 
+To host it with Docker, nginx and MariaDB, see the [deployment guide](deploy/README.md).
+
 See [Operations and pilot checklist](OPERATIONS.md) before configuring a corporate environment.
