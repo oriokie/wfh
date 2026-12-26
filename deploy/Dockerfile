@@ -1,10 +1,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json ./
-COPY Workforce/Workforce.csproj Workforce/
-RUN dotnet restore Workforce/Workforce.csproj
 COPY Workforce/ Workforce/
-RUN dotnet publish Workforce/Workforce.csproj -c Release --no-restore -o /publish
+# Restore must see the .razor files, or .NET leaves out the Blazor script and pages never load.
+RUN dotnet publish Workforce/Workforce.csproj -c Release -o /publish \
+    && test -s /publish/wwwroot/_framework/blazor.web.js
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

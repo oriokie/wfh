@@ -10,6 +10,8 @@ public static class Identity
 {
     public static bool IsDemo(this WebApplicationBuilder builder) =>
         builder.Environment.IsDevelopment() && builder.Configuration.GetValue("Workforce:Demo", true);
+    public static bool UsesEntra(this WebApplicationBuilder b) => !b.IsDemo() && !string.IsNullOrWhiteSpace(b.Configuration["Entra:TenantId"]);
+    public static bool UsesEmail(this WebApplicationBuilder b) => !b.IsDemo() && b.Configuration.GetValue<bool>("Workforce:EmailSignIn");
     public static string Subject(this ClaimsPrincipal user) =>
         user.Identity?.IsAuthenticated == true && user.FindFirstValue("oid") is { Length: > 0 } key
         ? key : throw new RuleException("Sign in with your registered work account.");
@@ -17,9 +19,12 @@ public static class Identity
     public static void AddCorporateAccess(this WebApplicationBuilder b)
     {
         var demo=b.IsDemo();
+        var email=b.UsesEmail();
+        var entra=b.UsesEntra();
+        if(!demo && !email && !entra)throw new InvalidOperationException("Set Entra:TenantId or Workforce:EmailSignIn.");
         var auth=b.Services.AddAuthentication(o=>{
             o.DefaultScheme=CookieAuthenticationDefaults.AuthenticationScheme;
-            o.DefaultChallengeScheme=demo ? o.DefaultScheme : OpenIdConnectDefaults.AuthenticationScheme;
+            o.DefaultChallengeScheme=demo || email ? o.DefaultScheme : OpenIdConnectDefaults.AuthenticationScheme;
         }).AddCookie(o=>{
             o.Cookie.Name=demo ? "Workforce.Demo" : "__Host-Workforce.Session";
             o.Cookie.Path="/";
@@ -27,8 +32,18 @@ public static class Identity
             o.Cookie.SecurePolicy=demo ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             o.ExpireTimeSpan=TimeSpan.FromHours(8);
             o.SlidingExpiration=false;
+            if(!email)return;
+            o.LoginPath=EmailSignInEndpoints.Path;
+            o.ReturnUrlParameter="returnUrl";
+            o.Events.OnValidatePrincipal=async ctx=>{
+                await using var db=await ctx.HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<WorkforceDb>>().CreateDbContextAsync();
+                if(await EmailSignIn.Current(db,ctx.Principal!))return;
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            };
         });
-        if(!demo)
+        if(entra)
         {
             var tenant=Guid.Parse(b.Configuration["Entra:TenantId"] ?? throw new InvalidOperationException("Set Entra:TenantId."));
             auth.AddOpenIdConnect(o=>{
@@ -78,9 +93,10 @@ public static class Identity
         app.UseAntiforgery();
         app.MapPost("/signout",async (HttpContext c,Microsoft.AspNetCore.Antiforgery.IAntiforgery anti)=>{
             if(!await anti.IsRequestValidAsync(c))return Results.BadRequest();
+            var local=demo || c.User.HasClaim(x=>x.Type=="stamp");
             await c.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            if(!demo)await c.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme,new AuthenticationProperties{RedirectUri="/"});
-            return demo ? Results.LocalRedirect("/") : Results.Empty;
+            if(!local)await c.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme,new AuthenticationProperties{RedirectUri="/"});
+            return local ? Results.LocalRedirect("/") : Results.Empty;
         });
     }
     public static ClaimsPrincipal DemoUser(string subject) =>

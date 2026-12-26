@@ -116,6 +116,7 @@ CREATE TABLE `People` (
     `Id` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
     `Name` longtext CHARACTER SET utf8mb4 NOT NULL,
     `Subject` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+    `Email` varchar(254) CHARACTER SET utf8mb4 NULL,
     `UnitId` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
     `Access` longtext CHARACTER SET utf8mb4 NOT NULL,
     `Active` tinyint(1) NOT NULL,
@@ -179,6 +180,20 @@ CREATE TABLE `Accounts` (
     `AsOf` date NOT NULL,
     CONSTRAINT `PK_Accounts` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_Accounts_People_PersonId` FOREIGN KEY (`PersonId`) REFERENCES `People` (`Id`) ON DELETE RESTRICT
+) CHARACTER SET=utf8mb4;
+
+
+CREATE TABLE `Logins` (
+    `PersonId` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
+    `Email` varchar(254) CHARACTER SET utf8mb4 NOT NULL,
+    `PasswordHash` varchar(256) CHARACTER SET utf8mb4 NULL,
+    `Stamp` varchar(32) CHARACTER SET utf8mb4 NOT NULL,
+    `LinkHash` varchar(64) CHARACTER SET utf8mb4 NULL,
+    `LinkExpires` datetime(6) NULL,
+    `Failures` int NOT NULL,
+    `LockedUntil` datetime(6) NULL,
+    CONSTRAINT `PK_Logins` PRIMARY KEY (`PersonId`),
+    CONSTRAINT `FK_Logins_People_PersonId` FOREIGN KEY (`PersonId`) REFERENCES `People` (`Id`) ON DELETE RESTRICT
 ) CHARACTER SET=utf8mb4;
 
 
@@ -277,6 +292,9 @@ CREATE INDEX `IX_History_At` ON `History` (`At`);
 
 
 CREATE INDEX `IX_Notices_At` ON `Notices` (`At`);
+
+
+CREATE UNIQUE INDEX `IX_People_Email` ON `People` (`Email`);
 
 
 CREATE UNIQUE INDEX `IX_People_Subject` ON `People` (`Subject`);

@@ -6,25 +6,14 @@ namespace Workforce.Tests;
 
 public class StoreTests : IAsyncLifetime
 {
-    readonly string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".db");
+    readonly string name="WorkforceTest"+Guid.NewGuid().ToString("N");
     ServiceProvider services=null!;
     IDbContextFactory<WorkforceDb> factory=null!;
     Store store=null!;
     public async Task InitializeAsync()
     {
         var servicesCollection=new ServiceCollection();
-        servicesCollection.AddDbContextFactory<WorkforceDb>(o=>{
-            if(Environment.GetEnvironmentVariable("WORKFORCE_TEST_SQL") is { Length: > 0 } cs)
-            {
-                var settings=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(cs);
-                settings.InitialCatalog="WorkforceTest"+Path.GetFileNameWithoutExtension(file).Replace("-","");
-                o.UseSqlServer(settings.ConnectionString);
-            }
-            else if(Environment.GetEnvironmentVariable("WORKFORCE_TEST_MARIADB") is { Length: > 0 } maria)
-                o.UseMariaDb(new MySqlConnector.MySqlConnectionStringBuilder(maria)
-                    { Database="WorkforceTest"+Path.GetFileNameWithoutExtension(file).Replace("-","") }.ConnectionString);
-            else o.UseSqlite($"Data Source={file};Pooling=False");
-        });
+        servicesCollection.AddDbContextFactory<WorkforceDb>(o=>TestDatabase.Use(o,name));
         services=servicesCollection.BuildServiceProvider();
         factory=services.GetRequiredService<IDbContextFactory<WorkforceDb>>();
         await using var db=await factory.CreateDbContextAsync();

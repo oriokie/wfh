@@ -1,6 +1,9 @@
 @page "/settings"
 @inherits PlannerPage
 @using System.Text.Json
+@inject RunMode Mode
+@inject IServiceProvider Services
+@inject NavigationManager Navigation
 <PageTitle>Settings · Workforce</PageTitle>
 
 <div class="page-head">
@@ -125,10 +128,20 @@ else
                 {
                     <div class="fields">
                         <label>Employee name<input @bind="p.Name" maxlength="120" /></label>
-                        <label>Entra object ID<input @bind="p.Subject" disabled="@(Selection != "")" /></label>
+                        <label>Entra object ID<input @bind="EntraId" disabled="@(S.People.Find(x => x.Id == p.Id) is { LocalOnly: false })" /></label>
+                        @if (Mode.EmailSignIn) { <label>Email for password sign-in<input type="email" maxlength="254" @bind="p.Email" /></label> }
                         <label>Unit<select @bind="p.UnitId">@foreach (var u in S.Units) { <option value="@u.Id">@u.Name</option> }</select></label>
                         <label>Access<select @bind="p.Access">@foreach (var access in AccessLevels) { <option value="@access">@access</option> }</select></label>
                     </div>
+                    @if (Mode.EmailSignIn)
+                    {
+                        <small class="muted">Enter an Entra object ID, an email address, or both. Changing the email ends the current password.</small>
+                        @if (S.People.Find(x => x.Id == p.Id) is { Active: true, Email: { } savedEmail })
+                        {
+                            <div class="actions"><button class="btn" @onclick="CreateLink">Create sign-in link</button><small class="muted">For @savedEmail to choose a new password.</small></div>
+                            @if (link != "") { <label>Send this privately · works once, expires in @EmailSignIn.LinkHours hours<input readonly value="@link" /></label> }
+                        }
+                    }
                     <label>Skills · comma separated<input @bind="Skills" placeholder="Inputter, Maker" /></label>
                     <div class="fields">
                         <label>Qualified through · optional<input type="date" @bind="p.QualifiedUntil" /></label>
@@ -248,7 +261,7 @@ else
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static void Toggle<T>(List<T> list, T item) { if (!list.Remove(item)) list.Add(item); }
 
-    private string area = "Planning rules", reason = "", issue = "", impact = "", search = "", checkedInput = "";
+    private string area = "Planning rules", reason = "", issue = "", link = "", impact = "", search = "", checkedInput = "";
     private bool remove;
     private int version, sourceVersion;
     private Entity? editing;
@@ -279,6 +292,19 @@ else
         get => string.Join(", ", ((Person)Draft).Skills);
         set => ((Person)Draft).Skills = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
+    private string EntraId
+    {
+        get => Draft is Person { LocalOnly: false } p ? p.Subject : "";
+        set => ((Person)Draft).Subject = value.Trim() is { Length: > 0 } id ? id : S.People.Find(x => x.Id == Draft.Id)?.Subject ?? "";
+    }
+    private async Task CreateLink()
+    {
+        Error = Message = link = "";
+        try { link = Navigation.BaseUri + "account/password?token=" + await Services.GetRequiredService<EmailSignIn>().CreateLink(User, Draft.Id); }
+        catch (RuleException e) { Error = e.Message; }
+        catch (Exception e) { Logger.LogError(e, "Sign-in link was not created"); Error = "The link was not created. Try again."; }
+        await Reload();
+    }
     private string DayMode
     {
         get => ((DayRule)Draft).Closed ? "closed" : ((DayRule)Draft).Open ? "open" : "normal";
@@ -299,7 +325,7 @@ else
     private Entity Load(Entity original)
     {
         sourceVersion = S.Policy.Version;
-        checkedInput = reason = issue = impact = "";
+        checkedInput = reason = issue = link = impact = "";
         remove = false;
         return Administration.Copy(original);
     }

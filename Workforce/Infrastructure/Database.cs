@@ -54,6 +54,7 @@ public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(opti
     public DbSet<AuditEntry> History => Set<AuditEntry>();
     public DbSet<DayClaim> Claims => Set<DayClaim>();
     public DbSet<Command> Commands => Set<Command>();
+    public DbSet<Login> Logins => Set<Login>();
     public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 
     protected override void OnModelCreating(ModelBuilder m)
@@ -64,6 +65,14 @@ public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(opti
         m.Entity<Policy>().Property(x=>x.Revision).IsConcurrencyToken();
         m.Entity<Person>().Property(x=>x.Subject).HasMaxLength(100);
         m.Entity<Person>().HasIndex(x=>x.Subject).IsUnique();
+        m.Entity<Person>().Property(x=>x.Email).HasMaxLength(254);
+        m.Entity<Person>().HasIndex(x=>x.Email).IsUnique();
+        m.Entity<Login>().HasKey(x=>x.PersonId);
+        m.Entity<Login>().HasOne<Person>().WithOne().HasForeignKey<Login>(x=>x.PersonId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Login>().Property(x=>x.Email).HasMaxLength(254);
+        m.Entity<Login>().Property(x=>x.PasswordHash).HasMaxLength(256);
+        m.Entity<Login>().Property(x=>x.Stamp).HasMaxLength(32);
+        m.Entity<Login>().Property(x=>x.LinkHash).HasMaxLength(64);
         m.Entity<Person>().HasOne<Unit>().WithMany().HasForeignKey(x=>x.UnitId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<Unit>().Property(x=>x.Name).HasMaxLength(120);
         m.Entity<Unit>().HasIndex(x=>x.Name).IsUnique();

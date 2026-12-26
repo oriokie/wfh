@@ -41,12 +41,14 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       Workforce__Demo: "false"
       Workforce__Database: MariaDb
+      Workforce__EmailSignIn: ${EMAIL_SIGN_IN:-true}
+      Workforce__PublicUrl: https://${DOMAIN:?}
       Workforce__FirstAdmin: ${FIRST_ADMIN:-}
       Workforce__ReadOnly: ${READ_ONLY:-false}
       ConnectionStrings__Workforce: Server=db;Database=workforce;User=workforce;Password=${DB_PASSWORD:?}
-      Entra__TenantId: ${ENTRA_TENANT_ID:?}
-      Entra__ClientId: ${ENTRA_CLIENT_ID:?}
-      Entra__ClientSecret: ${ENTRA_CLIENT_SECRET:?}
+      Entra__TenantId: ${ENTRA_TENANT_ID:-}
+      Entra__ClientId: ${ENTRA_CLIENT_ID:-}
+      Entra__ClientSecret: ${ENTRA_CLIENT_SECRET:-}
     ports:
       - "127.0.0.1:${WEB_PORT:?}:8080"
     volumes:

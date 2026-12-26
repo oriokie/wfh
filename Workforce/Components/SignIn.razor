@@ -1,0 +1,21 @@
+<AccountDocument Title="Sign in" Error="@Error">
+    @if (Entra)
+    {
+        <a class="btn primary" href="@("/account/entra?returnUrl=" + Uri.EscapeDataString(ReturnUrl))">Sign in with Microsoft</a>
+        <p class="muted">Or use your email and password.</p>
+    }
+    <form class="stack" method="post" action="/account/sign-in">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <label>Email<input type="email" name="email" value="@Email" autocomplete="username" required /></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+        <button class="btn @(Entra ? "" : "primary")">Sign in</button>
+    </form>
+    <p class="muted">First time here, or forgot your password? Ask your administrator for a sign-in link.</p>
+</AccountDocument>
+@code {
+    [Parameter] public bool Entra { get; set; }
+    [Parameter] public string ReturnUrl { get; set; } = "/";
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

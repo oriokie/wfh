@@ -91,7 +91,7 @@ public static class Administration
         return found switch
         {
             null => "No record",
-            Person p => $"{p.UnitId}, {p.Access}, active {p.Active}, remote {p.WfhEligible}, days {string.Join(",", p.WorkDays)}, " +
+            Person p => $"{p.UnitId}, {p.Access}, active {p.Active}, email sign-in {p.Email != null}, remote {p.WfhEligible}, days {string.Join(",", p.WorkDays)}, " +
                 $"{p.Start}-{p.End}, limit {p.MaxMinutes}, skills {string.Join(",", p.Skills)}, valid to {p.QualifiedUntil}",
             LeaveAccount a => $"{a.Year} allocation {a.Days:0.##}, as of {a.AsOf:yyyy-MM-dd}",
             Policy p => $"{p.Zone}, WFH {p.DailyCap}, window {p.WindowDays}, priority {p.HistoryWeeks}, release {p.ReleaseDays}, " +
@@ -146,9 +146,17 @@ public static class Administration
                 person.Subject = person.Subject.Trim();
                 Require(person.Access is "Employee" or "Supervisor" or "Manager" or "Administrator", "Choose a valid access level.");
                 Require(person.Id != s.Me.Id || person.Admin, "You cannot revoke your own administrative access.");
-                Require(old == null ? Guid.TryParse(person.Subject, out _) : old.Subject == person.Subject,
-                    "Enter a valid Entra object ID for a new employee. Existing IDs cannot be reassigned.");
-                if (old == null) person.Subject = Guid.Parse(person.Subject).ToString();
+                person.Email = EmailSignIn.Normalize(person.Email) is { Length: > 0 } email ? email : null;
+                Require(person.Email == null || ValidEmail(person.Email), "Enter a valid email address.");
+                Require(person.Email == null || !s.People.Any(x => x.Id != person.Id && x.Email == person.Email), "This email address is already assigned.");
+                if (old == null && person.Subject == "" && person.Email != null) person.Subject = Person.NewLocalSubject();
+                else if (old == null || old.LocalOnly && old.Subject != person.Subject)
+                {
+                    Require(Guid.TryParse(person.Subject, out var entra), "Enter a valid Entra object ID or an email address.");
+                    person.Subject = entra.ToString();
+                }
+                Require(old == null || old.LocalOnly || old.Subject == person.Subject, "Existing Entra IDs cannot be reassigned.");
+                Require(!person.LocalOnly || person.Email != null, "This employee signs in by email. Enter an email address.");
                 Require(!s.People.Any(x => x.Id != person.Id && Same(x.Subject, person.Subject)), "This identity is already assigned.");
                 s.Unit(person.UnitId);
                 Require(person.Start >= 0 && person.Start < person.End && person.End <= 1440 &&
@@ -265,6 +273,8 @@ public static class Administration
 
     private static string Name(string value) => value.Trim().Length is > 0 and <= 120 ? value.Trim()
         : throw new RuleException("Use a label between one and 120 characters.");
+    public static bool ValidEmail(string email) => email.Length <= 254 &&
+        System.Net.Mail.MailAddress.TryCreate(email, out var parsed) && parsed.Address == email && email.Split('@')[^1].Contains('.');
     private static bool Same(string x, string y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
     private static void Limits(params int?[] limits) =>
         Require(limits.All(x => x is null or >= 0 and <= 10000), "Limits must be between zero and 10,000.");

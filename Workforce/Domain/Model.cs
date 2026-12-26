@@ -37,7 +37,12 @@ public class Unit : Entity
 public class Person : Entity
 {
     public string Name { get; set; } = "";
+    // The Entra object ID, or a generated "local:" key for someone who only signs in by email.
     public string Subject { get; set; } = "";
+    public string? Email { get; set; }
+    public const string LocalPrefix = "local:";
+    public static string NewLocalSubject() => LocalPrefix + Guid.NewGuid().ToString("N");
+    [NotMapped] public bool LocalOnly => Subject.StartsWith(LocalPrefix, StringComparison.Ordinal);
     public string UnitId { get; set; } = "";
     public string Access { get; set; } = "Employee";
     public bool Active { get; set; } = true;

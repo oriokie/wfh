@@ -30,7 +30,8 @@ builder.Services.AddSingleton<Store>();
 var readOnly=builder.Configuration.GetValue<bool>("Workforce:ReadOnly");
 if(!readOnly)builder.Services.AddHostedService<QueueWorker>();
 builder.Services.AddWorkforceExports();
-builder.Services.AddSingleton(new RunMode(demo,readOnly));
+builder.Services.AddSingleton(new RunMode(demo,readOnly,builder.UsesEmail()));
+if(builder.UsesEmail())builder.Services.AddEmailSignIn();
 var app=builder.Build();
 await using(var db=await app.Services.GetRequiredService<IDbContextFactory<WorkforceDb>>().CreateDbContextAsync())
 {
@@ -42,6 +43,18 @@ await using(var db=await app.Services.GetRequiredService<IDbContextFactory<Workf
     }
     Scheduling.VerifyRuntime();
     await Seed.Initialize(db,demo,builder.Configuration);
+}
+if(builder.Configuration["sign-in-link"] is { } address)
+{
+    var logins=app.Services.GetService<EmailSignIn>() ?? throw new InvalidOperationException("Email sign-in is turned off.");
+    try
+    {
+        var token=await logins.CreateLinkFromHost(address);
+        Console.WriteLine($"{builder.Configuration["Workforce:PublicUrl"]?.TrimEnd('/')}/account/password?token={token}");
+        Console.WriteLine($"This link works once and expires in {EmailSignIn.LinkHours} hours.");
+    }
+    catch(RuleException e){Console.Error.WriteLine(e.Message);Environment.ExitCode=1;}
+    return;
 }
 app.UseStaticFiles();
 app.UseCorporateAccess(demo);
@@ -58,6 +71,7 @@ if(demo)
         return Results.LocalRedirect("/");
     });
 }
+if(builder.UsesEmail())app.MapEmailSignIn(builder.UsesEntra());
 app.MapWorkforceExports();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().Add(endpoint =>
 {
@@ -66,4 +80,4 @@ app.MapRazorComponents<App>().AddInteractiveServerRenderMode().Add(endpoint =>
 });
 app.Run();
 
-public record RunMode(bool Demo, bool ReadOnly=false);
+public record RunMode(bool Demo, bool ReadOnly=false, bool EmailSignIn=false);
