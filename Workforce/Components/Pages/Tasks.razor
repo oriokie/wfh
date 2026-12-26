@@ -1,0 +1,210 @@
+@page "/tasks"
+@inherits PlannerPage
+<PageTitle>Task board</PageTitle>
+<div class="page-head">
+    <div><div class="eyebrow">Operations</div><h1>Task board</h1></div>
+    @if (Units.Any())
+    {
+        <button class="btn primary" @onclick="NewTask"><Icon Name="plus" /> New task</button>
+    }
+</div>
+<Feedback Error="@Error" Message="@Message" />
+
+@if (!Units.Any())
+{
+    <p class="panel">Unit supervisors and department managers can plan and assign work here.</p>
+}
+else
+{
+    var board = S.Tasks.Where(t => t.UnitId == Team && t.Date >= Start && t.Date < Start.AddDays(7))
+        .OrderBy(t => t.Date).ThenBy(t => t.Priority).ThenBy(t => t.Deadline).ToList();
+    <div class="stack">
+        <section class="panel stack">
+            <div class="fields">
+                <label>Unit<select @bind="Team" @bind:after="Close">@foreach (var unit in Units) { <option value="@unit.Id">@unit.Name</option> }</select></label>
+                <label>Seven days from<input type="date" @bind="Start" @bind:after="Close" /></label>
+            </div>
+            <div class="actions">
+            @foreach (var status in new[] { "Draft", "Confirmed", "Completed" })
+            {
+                <span class="tag @(status == "Confirmed" ? "blue" : status == "Completed" ? "good" : "")">@board.Count(t => t.Status == status) @status.ToLowerInvariant()</span>
+            }
+            <span class="muted">@board.Where(t => t.Status != "Completed").Sum(Work) person-minutes planned</span>
+            </div>
+        </section>
+        @if (form is { } item)
+        {
+            <section class="panel stack" aria-label="Draft work">
+                <h2>@(editing == null ? "Plan a task" : "Edit draft")</h2>
+                <div class="fields">
+                    <label>Task name<input @bind="item.Name" maxlength="100" placeholder="Daily reconciliation" /></label>
+                    <label>Date<input type="date" @bind="item.Date" /></label>
+                    <label>Priority<select @bind="item.Priority"><option value="1">High</option><option value="2">Normal</option><option value="3">Low</option></select></label>
+                    <label>People required<input type="number" min="1" max="1000" @bind="item.Count" /></label>
+                    <label>Start<input type="time" value="@Scheduling.Time(item.Start)" @onchange="e => item.Start = Minutes(e)" /></label>
+                    <label>Finish<input type="time" value="@Scheduling.Time(item.End)" @onchange="e => item.End = Minutes(e)" /></label>
+                    <label>Deadline<input type="time" value="@Scheduling.Time(item.Deadline)" @onchange="e => item.Deadline = Minutes(e)" /></label>
+                    <label>Location<select value="@(item.OnSite ? "site" : "either")" @onchange='e => item.OnSite = e.Value?.ToString() == "site"'><option value="either">Office or WFH</option><option value="site">On site only</option></select></label>
+                    <label>Required skills<input @bind="item.Skill" maxlength="200" list="available-skills" placeholder="Optional, comma separated" /></label>
+                    <datalist id="available-skills">@foreach (var skill in S.People.Where(p => p.UnitId == Team).SelectMany(p => p.Skills).Distinct()) { <option value="@skill"></option> }</datalist>
+                    <label>Prerequisite<select @bind="item.DependencyId">
+                        <option value="">None</option>
+                        @foreach (var task in S.Tasks.Where(t => t.UnitId == Team && t.Id != editing).OrderByDescending(t => t.Date))
+                        {
+                            <option value="@task.Id">@task.Name · @task.Date.ToString("d MMM")</option>
+                        }
+                    </select></label>
+                </div>
+                <p class="muted">All assignees work together for @Math.Max(0, item.End - item.Start) minutes. Total workload is @Math.Max(0, Work(item)) person-minutes. Each person needs all listed skills.</p>
+                <div class="actions">
+                    <button class="btn primary" @onclick="SaveDraft">Save draft</button>
+                    <button class="btn" @onclick="Close">Cancel</button>
+                </div>
+            </section>
+        }
+        @if (board.Count == 0)
+        {
+            <div class="panel stack"><h2>No work scheduled</h2><p class="muted">Create a draft to check skills, staffing and deadlines before reserving anyone's time.</p></div>
+        }
+        @foreach (var t in board)
+        {
+            var recommendation = t.Status == "Draft" ? Scheduling.Recommend(S, t) : null;
+            var team = recommendation?.Team ?? t.People;
+            <article class="panel stack" @key="t.Id">
+                <div class="page-head">
+                    <div>
+                        <div class="eyebrow">@t.Date.ToString("ddd d MMM") · @Scheduling.Time(t.Start)–@Scheduling.Time(t.End) · due @Scheduling.Time(t.Deadline)</div>
+                        <h2>@t.Name</h2>
+                    </div>
+                    <div class="actions">
+                        <span class="tag @(t.Status == "Completed" ? "good" : "blue")">@t.Status</span>
+                        <span class="tag @(t.Priority == 1 ? "warn" : "")">@(t.Priority == 1 ? "High" : t.Priority == 2 ? "Normal" : "Low") priority</span>
+                    </div>
+                </div>
+                <div class="muted">@t.Count required · @(t.OnSite ? "On site" : "Office or WFH") · @(string.IsNullOrWhiteSpace(t.Skill) ? "General" : t.Skill) · @Work(t) person-minutes</div>
+                @if (t.DependencyId.Length > 0)
+                {
+                    <small>After @S.Tasks.FirstOrDefault(x => x.Id == t.DependencyId && x.UnitId == Team)?.Name</small>
+                }
+                @if (recommendation?.Error is { } conflict)
+                {
+                    <div role="status"><span class="tag warn">Unstaffed</span> @conflict</div>
+                    <small class="muted">Try another interval or arrange qualified cover before confirmation.</small>
+                }
+                else
+                {
+                    <div class="actions">
+                        <strong>@(recommendation == null ? "Assigned" : "Recommended")</strong>
+                        @foreach (var id in team)
+                        {
+                            var p = S.Person(id);
+                            <span class="tag good">@p.Name · @S.Status(p, t.Date)</span>
+                        }
+                    </div>
+                    @if (recommendation != null)
+                    {
+                        <small class="muted">Skills, location and daily workload fit alongside mandatory roles and confirmed tasks. The model favors lower peak workload and fewer recent assignments.</small>
+                    }
+                }
+                <div class="actions">
+                @if (t.Status == "Draft")
+                {
+                    <button class="btn primary" disabled="@(recommendation?.Error != null || t.Date < S.Today)" @onclick="() => Confirm(t.Id, team)">Confirm team</button>
+                    <button class="btn" @onclick="() => Edit(t)">Edit draft</button>
+                }
+                else if (t.Status == "Confirmed")
+                {
+                    @if (returning == t.Id)
+                    {
+                        <label>Reason for release<input @bind="reason" maxlength="300" /></label>
+                        <span class="muted">This releases every assigned employee and notifies them.</span>
+                        <button class="btn danger" @onclick="() => ReturnTask(t.Id)">Release assignments</button>
+                        <button class="btn" @onclick="Close">Cancel</button>
+                    }
+                    else if (completing == t.Id)
+                    {
+                        <label>Actual person-minutes<input type="number" min="1" @bind="minutes" /></label>
+                        <small class="muted">Actual effort is shared equally across the assigned team, with remaining minutes assigned in order.</small>
+                        <button class="btn primary" @onclick="() => Finish(t.Id)">Record completion</button>
+                        <button class="btn" @onclick="Close">Cancel</button>
+                    }
+                    else
+                    {
+                        <button class="btn" @onclick="() => BeginCompletion(t)">Mark complete</button>
+                        @if (t.Date >= S.Today)
+                        {
+                            <button class="btn" @onclick="() => BeginReturn(t.Id)">Return to draft</button>
+                        }
+                    }
+                }
+                else { <span class="muted">@t.ActualMinutes actual person-minutes</span> }
+                </div>
+            </article>
+        }
+    </div>
+}
+@code {
+    [SupplyParameterFromQuery(Name="unit")] public string? UnitKey { get; set; }
+    [SupplyParameterFromQuery(Name="date")] public string? DateKey { get; set; }
+    private string? selected, editing, completing, returning;
+    private string reason = "";
+    private DateOnly? chosen;
+    private WorkItem? form;
+    private int minutes;
+    private IEnumerable<Unit> Units => S.Units.Where(x => x.Active && Me.CanManage(x.Id));
+    private string Team
+    {
+        get => Units.FirstOrDefault(u => u.Id == (selected ?? UnitKey))?.Id ?? Units.FirstOrDefault()?.Id ?? "";
+        set => selected = value;
+    }
+    private DateOnly Start
+    {
+        get => chosen ?? (DateOnly.TryParse(DateKey, out var d) ? d : S.Today);
+        set => chosen = value;
+    }
+    private static int Minutes(ChangeEventArgs e) => TimeOnly.TryParse(e.Value?.ToString(), out var t) ? t.Hour * 60 + t.Minute : -1;
+    private static int Work(WorkItem t) => (t.End - t.Start) * t.Count;
+    private void Close() { editing = completing = returning = null; form = null; reason = ""; }
+    private void NewTask()
+    {
+        Close();
+        var day = Start < S.Today ? S.Today : Start;
+        form = new() { UnitId = Team, Date = Enumerable.Range(0, 15).Select(i => day.AddDays(i)).FirstOrDefault(d => S.Open(Team, d), day) };
+    }
+    private void Edit(WorkItem t)
+    {
+        Close();
+        editing = t.Id;
+        form = Copy(t);
+    }
+    private static WorkItem Copy(WorkItem t) => new() { UnitId=t.UnitId, Name=t.Name, Date=t.Date, Priority=t.Priority, Deadline=t.Deadline,
+        Start=t.Start, End=t.End, Count=t.Count, Skill=t.Skill, OnSite=t.OnSite, DependencyId=t.DependencyId };
+    private async Task SaveDraft()
+    {
+        if (form == null) return;
+        var item = Copy(form);
+        var target = editing;
+        if (await Save(s => Scheduling.SaveTask(s, item, target), "Draft saved. Review the suggested team."))
+        {
+            if (item.Date < Start || item.Date >= Start.AddDays(7)) Start = item.Date;
+            Close();
+        }
+    }
+    private Task Confirm(string id, List<string> team)
+    {
+        var assignees = team.ToArray();
+        return Save(s => Scheduling.ConfirmTask(s, id, assignees), "Task confirmed. Assigned employees notified.");
+    }
+    private void BeginReturn(string id) { Close(); returning = id; }
+    private async Task ReturnTask(string id)
+    {
+        var note = reason;
+        if (await Save(s => Scheduling.ReturnTask(s, id, note), "Assignments released. Edit the draft and arrange new cover.")) Close();
+    }
+    private void BeginCompletion(WorkItem t) { Close(); completing = t.Id; minutes = Work(t); }
+    private async Task Finish(string id)
+    {
+        var actual = minutes;
+        if (await Save(s => Scheduling.CompleteTask(s, id, actual), "Completion recorded.")) Close();
+    }
+}
