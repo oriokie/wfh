@@ -21,6 +21,9 @@ async function apply(page, reason) {
   await page.getByLabel(/Change reason/).fill(reason);
   await page.getByLabel(/Change reason/).blur();
   await button(page, 'Simulate impact').click();
+  await expect(page.locator('main [role="alert"], main [role="status"]').last()).toBeVisible({timeout:30000});
+  const issue = page.locator('main [role="alert"]');
+  if (await issue.count()) throw new Error('Settings validation: ' + await issue.first().innerText());
   await expect(button(page, 'Apply change')).toBeEnabled({timeout: 30000});
   await button(page, 'Apply change').click();
   await expect(page.getByText(/Configuration saved/)).toBeVisible();
@@ -112,11 +115,18 @@ test('configure a new unit, skill, employee and holiday with an audit record', a
   await apply(page, 'Activate specialist unit');
 
   await button(page, 'Working calendar').click();
-  await button(page, 'Add calendar exception').click();
+  // An empty working calendar opens a new record immediately. Avoid replacing a
+  // live form with a second blank while the first input change is in flight.
+  const records = page.getByRole('combobox', {name:'Choose a record'});
+  await expect(page.getByLabel('Event name')).toBeVisible();
+  if (await records.inputValue()) await button(page, 'Add calendar exception').click();
   await expect(page.getByRole('heading', {name:'New calendar exception'})).toBeVisible();
   await page.getByLabel('Event name').fill('Local holiday');
   await page.getByLabel('Date', {exact:true}).fill(monday(19));
   await page.getByLabel('Scope').selectOption({label:name});
+  await expect(page.getByLabel('Event name')).toHaveValue('Local holiday');
+  await expect(page.getByLabel('Date', {exact:true})).toHaveValue(monday(19));
+  await expect(page.getByLabel('Scope').locator('option:checked')).toHaveText(name);
   await apply(page, 'Close unit for approved holiday');
   await button(page, 'Audit history').click();
   await page.getByLabel('Filter by event or record').fill('Close unit for approved holiday');
