@@ -64,7 +64,7 @@ public class StoreTests : IAsyncLifetime
             catch(RuleException e) when(e.Message=="Full"){return false;}
         }).ToArray();
         go.SetResult();
-        Assert.Single((await Task.WhenAll(contenders)).Where(x=>x));
+        Assert.Single(await Task.WhenAll(contenders),x=>x);
         await using var db=await factory.CreateDbContextAsync();
         Assert.Single(await db.Notices.Where(x=>x.Text=="Booked").ToListAsync());
         Assert.Equal(await db.Claims.CountAsync(),(await db.Requests.ToListAsync()).Where(r=>r.Holds).Sum(x=>x.Dates.Count));
