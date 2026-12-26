@@ -14,6 +14,14 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
     public Task<State> ReadAsync(ClaimsPrincipal user) => Read(user.Subject(),null);
     public Task<State> ReadForWorkerAsync(string actorId) => Read(null,actorId);
 
+    public async Task<bool> AccessCurrent(ClaimsPrincipal user, Person actor)
+    {
+        await using var db=await factory.CreateDbContextAsync();
+        var subject=user.Subject();
+        return await db.People.AnyAsync(p=>p.Active && p.Id==actor.Id && p.Subject==subject &&
+            p.Access==actor.Access && p.UnitId==actor.UnitId);
+    }
+
     private async Task<State> Read(string? subject,string? personId)
     {
         await using var db=await factory.CreateDbContextAsync();

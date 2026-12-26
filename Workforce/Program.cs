@@ -1,9 +1,49 @@
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.EntityFrameworkCore;
 using Workforce;
+using Workforce.Components;
 
 var builder=WebApplication.CreateBuilder(args);
+var demo=builder.IsDemo();
+var connection=builder.Configuration.GetConnectionString("Workforce");
+var generate=args.Contains("--schema");
 builder.Services.AddHealthChecks();
-builder.AddCorporateAccess();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+if(!generate)builder.AddCorporateAccess();
+builder.Services.AddDbContextFactory<WorkforceDb>(o=>{
+    if(generate || !string.IsNullOrWhiteSpace(connection))o.UseSqlServer(connection ?? "Server=localhost;Database=Workforce");
+    else if(demo)o.UseSqlite(builder.Configuration["Workforce:LocalDb"] ?? "Data Source=workforce.db");
+    else throw new InvalidOperationException("Configure ConnectionStrings:Workforce with SQL Server.");
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Store>();
+
+builder.Services.AddWorkforceExports();
+builder.Services.AddSingleton(new RunMode(demo));
 var app=builder.Build();
-app.UseCorporateAccess(builder.IsDemo());
+await using(var db=await app.Services.GetRequiredService<IDbContextFactory<WorkforceDb>>().CreateDbContextAsync())
+{
+    if(generate){Console.Write(db.Database.GenerateCreateScript());return;}
+    await Seed.Initialize(db,demo,builder.Configuration);
+}
+app.UseStaticFiles();
+app.UseCorporateAccess(demo);
 app.MapHealthChecks("/health/live").AllowAnonymous();
+app.MapGet("/health/ready",async (WorkforceDb db)=>await db.Policies.AnyAsync() ? Results.Ok() : Results.StatusCode(503)).AllowAnonymous();
+if(demo)
+{
+    app.MapPost("/demo/switch",async (HttpContext c, IAntiforgery anti,WorkforceDb db)=>{
+        if(!await anti.IsRequestValidAsync(c))return Results.BadRequest();
+        var id=(await c.Request.ReadFormAsync())["person"].ToString();
+        var p=await db.People.SingleOrDefaultAsync(x=>x.Id==id && x.Active);
+        if(p==null)return Results.BadRequest();
+        await c.SignInAsync(Identity.DemoUser(p.Subject));
+        return Results.LocalRedirect("/");
+    });
+}
+app.MapWorkforceExports();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();
+
+public record RunMode(bool Demo);
