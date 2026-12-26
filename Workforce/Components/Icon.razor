@@ -1,0 +1,5 @@
+<svg aria-hidden="true" class="icon" width="@Size" height="@Size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><use href="@("/icons.svg#"+Name)" /></svg>
+@code {
+    [Parameter] public string Name { get; set; } = "calendar-days";
+    [Parameter] public int Size { get; set; } = 18;
+}

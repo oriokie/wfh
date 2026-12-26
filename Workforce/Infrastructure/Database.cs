@@ -34,6 +34,7 @@ public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(opti
     public DbSet<AuditEntry> History => Set<AuditEntry>();
     public DbSet<DayClaim> Claims => Set<DayClaim>();
     public DbSet<Command> Commands => Set<Command>();
+    public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 
     protected override void OnModelCreating(ModelBuilder m)
     {

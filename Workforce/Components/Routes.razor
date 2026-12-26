@@ -1,0 +1,7 @@
+@inject NavigationManager Navigation
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="route">
+        <AuthorizeRouteView @key="Navigation.Uri" RouteData="route" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="route" Selector="h1" />
+    </Found>
+</Router>

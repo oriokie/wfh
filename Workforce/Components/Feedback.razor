@@ -1,0 +1,12 @@
+@if(!string.IsNullOrWhiteSpace(Error))
+{
+    <div class="alert error" role="alert"><Icon Name="circle-alert" />@Error</div>
+}
+else if(!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert success" role="status"><Icon Name="circle-check" />@Message</div>
+}
+@code{
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Message { get; set; }
+}
