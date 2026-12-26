@@ -83,6 +83,28 @@ public class StoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FreshCorporateDatabaseRequiresAnExplicitAdministratorAndHasNoExampleEntitlements()
+    {
+        await using var db=await factory.CreateDbContextAsync();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.EnsureCreatedAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Seed.Initialize(db,false,new ConfigurationBuilder().Build()));
+        var subject=Guid.NewGuid().ToString();
+        var config=new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string,string?>{{"Workforce:FirstAdmin",subject}}).Build();
+        await Seed.Initialize(db,false,config);
+        await Seed.Initialize(db,false,config);
+        var admin=Assert.Single(await db.People.ToListAsync());
+        Assert.True(admin.Admin);
+        Assert.Equal(subject,admin.Subject);
+        var policy=await db.Policies.SingleAsync();
+        Assert.False(policy.IsDemo || policy.LeaveReview);
+        Assert.Empty(await db.Accounts.ToListAsync());
+        Assert.Empty(await db.Requests.ToListAsync());
+        Assert.All(await db.Units.ToListAsync(),unit=>Assert.False(unit.Active));
+    }
+
+    [Fact]
     public async Task DemoCannotImpersonateCorporateUsersOrViceVersa()
     {
         await using var db=await factory.CreateDbContextAsync();

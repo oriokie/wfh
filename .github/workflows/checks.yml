@@ -50,7 +50,11 @@ jobs:
         working-directory: browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          if command -v google-chrome >/dev/null; then
+            export CHROME_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
           export ConnectionStrings__Workforce="$WORKFORCE_TEST_SQL;Initial Catalog=WorkforceBrowser"
           npm test
       - name: Restore an isolated backup and verify reservations and history

@@ -31,6 +31,7 @@ await using(var db=await app.Services.GetRequiredService<IDbContextFactory<Workf
         Console.Write(db.Database.GenerateCreateScript());
         return;
     }
+    Scheduling.VerifyRuntime();
     await Seed.Initialize(db,demo,builder.Configuration);
 }
 app.UseStaticFiles();

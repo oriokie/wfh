@@ -8,6 +8,18 @@ namespace Workforce;
 /// </summary>
 public static class Scheduling
 {
+    // Load the native libraries before accepting traffic. A missing or unusable
+    // solver must be caught before the first employee tries to reserve a day.
+    public static void VerifyRuntime()
+    {
+        var model = new CpModel();
+        var seat = model.NewBoolVar("readiness");
+        model.Add(seat == 1);
+        using var solver = new CpSolver();
+        if (Solve(model, solver, "Solver unavailable.", 5) != null || !solver.BooleanValue(seat))
+            throw new InvalidOperationException("The scheduling engine failed its startup check.");
+    }
+
     public static string? Check(State s, DateOnly date, string unitId) =>
         Evaluate(s, date, unitId).Error;
 
