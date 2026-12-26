@@ -1,5 +1,9 @@
-var builder = WebApplication.CreateBuilder(args);
+using Workforce;
+
+var builder=WebApplication.CreateBuilder(args);
 builder.Services.AddHealthChecks();
-var app = builder.Build();
-app.MapHealthChecks("/health/live");
+builder.AddCorporateAccess();
+var app=builder.Build();
+app.UseCorporateAccess(builder.IsDemo());
+app.MapHealthChecks("/health/live").AllowAnonymous();
 app.Run();
