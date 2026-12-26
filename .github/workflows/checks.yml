@@ -1,7 +1,7 @@
 name: Workforce checks
 on:
   push:
-    branches: [main, 'wfh/13-readiness']
+    branches: [main, 'wfh/09-governance', 'wfh/13-readiness']
   pull_request:
     branches: [main]
   workflow_dispatch:

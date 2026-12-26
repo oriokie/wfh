@@ -223,6 +223,41 @@ public class BookingTests
     }
 
     [Fact]
+    public void OnePassCannotAwardConsecutivePriorityDays()
+    {
+        var s = Fixture();
+        s.Unit("C").WfhCap = 0;
+        var first = Bookings.Submit(s, Wfh(Monday), true);
+        var second = Bookings.Submit(s, Wfh(Monday.AddDays(7)), true);
+        s.Unit("C").WfhCap = 1;
+        Bookings.Promote(s);
+        Assert.True(first.Holds);
+        Assert.False(second.Holds);
+        Assert.Equal(1, second.PriorityScore);
+    }
+
+    [Fact]
+    public void OverdueReviewCannotReleaseStartedDays()
+    {
+        var s = Fixture();
+        s.Policy.LeaveReview = true;
+        var hold = Bookings.Submit(s, Leave(Monday,3));
+        s.Me = s.Person("C1");
+        s.Now = new(2030,3,5,10,0,0);
+        Bookings.Promote(s);
+        Assert.True(hold.Escalated);
+        Assert.Throws<RuleException>(() => Bookings.Review(s, hold.Id, false, "Retroactive"));
+        Assert.Throws<RuleException>(() => Bookings.Reconcile(s, hold.Id, ""));
+        Bookings.Reconcile(s, hold.Id, "Source 17");
+        Assert.Equal("Reconciled", hold.Status);
+        Assert.Equal(3, Bookings.Available(s, "C5", "Test", 2030));
+        var past = Assert.Single(s.Requests, r => r.Holds);
+        Assert.Equal(new[] { Monday, Tuesday }, past.Dates);
+        Assert.Equal(hold.Id, past.ReplacesId);
+        Assert.Throws<RuleException>(() => Bookings.Reconcile(s, hold.Id, "Source 17"));
+    }
+
+    [Fact]
     public void EmergencyPersistsAnIncidentEvenWhenCoverIsImpossible()
     {
         var s = Fixture();

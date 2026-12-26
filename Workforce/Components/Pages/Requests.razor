@@ -23,6 +23,7 @@
         @if (Supervisor)
         {
             <a class="btn @(View == "review" ? "primary" : "")" href="/requests?tab=review">Review · @Reviews.Count()</a>
+            <a class="btn" href="/exceptions">Staffing exceptions</a>
             <a class="btn @(View == "emergency" ? "primary" : "")" href="/requests?tab=emergency">Emergency absence</a>
         }
     </div>

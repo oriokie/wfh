@@ -38,6 +38,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
         if(subject!=null || personId!=null)
             s.Me=s.People.SingleOrDefault(p=>p.Active && (subject!=null ? p.Subject==subject : p.Id==personId))
                 ?? throw new RuleException("Your account is not assigned to an active employee. Contact your administrator.");
+        s.Changes=await db.Changes.ToListAsync();
         s.Rules=await db.Rules.ToListAsync();
         s.Roles=await db.Roles.ToListAsync();
         s.Duties=await db.Duties.ToListAsync();
@@ -85,7 +86,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
                 var token=await db.Commands.SingleAsync(c=>c.Number==receipt.Number);
                 action(s);
                 Sync(db,s.People); Sync(db,s.Units); Sync(db,s.Roles); Sync(db,s.Rules); Sync(db,s.Accounts);
-                Sync(db,s.Requests); Sync(db,s.Tasks); Sync(db,s.Duties); Sync(db,s.Notices);
+                Sync(db,s.Changes); Sync(db,s.Requests); Sync(db,s.Tasks); Sync(db,s.Duties); Sync(db,s.Notices);
                 db.AddRange(s.History.Where(h=>db.Entry(h).State==EntityState.Detached));
                 var claims=StoreClaims.Create(s).ToArray();
                 if(claims.GroupBy(c=>(c.PersonId,c.Day)).Any(g=>g.Count()>1) ||
