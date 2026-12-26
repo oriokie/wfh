@@ -51,6 +51,7 @@
         </div>
     </header>
     <main id="main" class="wrap">
+        @if(Mode.ReadOnly){<section class="panel" role="status">Read-only mode · Changes, promotions and downloads are paused.</section>}
         <CascadingValue Value="this">@Body</CascadingValue>
     </main>
     <footer class="wrap app-foot">

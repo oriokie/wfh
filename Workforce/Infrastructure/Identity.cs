@@ -21,7 +21,8 @@ public static class Identity
             o.DefaultScheme=CookieAuthenticationDefaults.AuthenticationScheme;
             o.DefaultChallengeScheme=demo ? o.DefaultScheme : OpenIdConnectDefaults.AuthenticationScheme;
         }).AddCookie(o=>{
-            o.Cookie.Name="Workforce.Session";
+            o.Cookie.Name=demo ? "Workforce.Demo" : "__Host-Workforce.Session";
+            o.Cookie.Path="/";
             o.Cookie.HttpOnly=true;
             o.Cookie.SecurePolicy=demo ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             o.ExpireTimeSpan=TimeSpan.FromHours(8);
@@ -45,6 +46,7 @@ public static class Identity
                 };
             });
         }
+        b.Services.AddSignalR(o=>o.MaximumReceiveMessageSize=32768);
         b.Services.AddAuthorization(o=>o.FallbackPolicy=o.DefaultPolicy);
         b.Services.AddCascadingAuthenticationState();
         b.Services.AddAntiforgery();

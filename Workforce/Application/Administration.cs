@@ -120,8 +120,8 @@ public static class Administration
                     p.ReleaseDays >= 1 && p.ReleaseDays < p.WindowDays && p.ReviewHours is >= 1 and <= 720,
                     "Check the daily cap, window, history, rotation, release and review limits.");
                 Require(TimeZoneInfo.TryFindSystemTimeZoneById(p.Zone, out _), "Choose a valid department time zone.");
-                Require(p.Zone == s.Policy.Zone || !s.Requests.Any(r => r.End >= s.Today && (r.Holds || Bookings.Waiting(r))),
-                    "Resolve active reservations before changing the department time zone.");
+                Require(p.Zone == s.Policy.Zone || !s.Units.Any(u => FutureWork(s, u.Id)),
+                    "Resolve open reservations and work assignments before changing the department time zone.");
                 p.LeaveUrl = p.LeaveUrl.Trim();
                 Require(p.LeaveUrl.Length == 0 || Uri.TryCreate(p.LeaveUrl, UriKind.Absolute, out var uri) &&
                     uri.Scheme == "https" && uri.UserInfo == "" && uri.Query == "" && uri.Fragment == "",
@@ -169,6 +169,8 @@ public static class Administration
                 s.Unit(role.UnitId);
                 role.Name = Name(role.Name);
                 role.Skill = Name(role.Skill);
+                Require(role.Skill.Split(',').All(value => !string.IsNullOrWhiteSpace(value)),
+                    "Provide each required skill. Remove empty entries between commas.");
                 Require(role.Count > 0 && role.Count <= 10000 && role.Start >= 0 && role.Start < role.End && role.End <= 1440,
                     "Provide positive staffing and a valid interval.");
                 Require(role.Date.HasValue ? role.Date >= s.Today : role.Days.Count > 0 && role.Days.All(d => d is >= 0 and <= 6),

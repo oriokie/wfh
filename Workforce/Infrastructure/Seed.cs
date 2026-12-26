@@ -7,7 +7,12 @@ public static class Seed
     public static async Task Initialize(WorkforceDb db, bool demo, IConfiguration config)
     {
         if(demo) await db.Database.EnsureCreatedAsync();
-        if(await db.Policies.AnyAsync())return;
+        if(await db.Policies.SingleOrDefaultAsync() is {} policy)
+        {
+            if(policy.IsDemo!=demo)
+                throw new InvalidOperationException("Demo and corporate databases must be separate.");
+            return;
+        }
         if(!demo)
         {
             if(!Guid.TryParse(config["Workforce:FirstAdmin"],out var admin))
@@ -37,7 +42,7 @@ public static class Seed
 
     public static State Example(DateTime utc)
     {
-        var s=new State { Policy=new(){Id="department"},Now=utc,UtcNow=utc };
+        var s=new State { Policy=new(){Id="department",IsDemo=true},Now=utc,UtcNow=utc };
         s.Units.AddRange([new(){Id="clearing",Name="Clearing",WfhCap=3,MinOffice=3,MinStaff=5,MaxAway=2},
             new(){Id="items",Name="Item Processing",WfhCap=1,MinOffice=2,MinStaff=3,MaxAway=1}]);
         string[] names=["Maya Cole","Eli Kim","Nia Patel","Jo Bell","Ben Liu","Sam Reed","Rae Hall","Ali Roy","Sofia Diaz","Noah Ellis","Kim Park","Ari Stone","Lee West"];

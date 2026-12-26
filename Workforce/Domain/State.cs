@@ -13,6 +13,7 @@ public class State
     public List<LeaveAccount> Accounts { get; set; } = [];
     public List<StaffingChange> Changes {get;set;}=[];
     public List<Request> Requests { get; set; } = [];
+    internal List<ExportJob> NewExports { get; } = [];
     public List<Notice> Notices { get; set; } = [];
     public List<AuditEntry> History { get; set; } = [];
     public Person Me { get; set; } = new() { Id = "system", Active = false };

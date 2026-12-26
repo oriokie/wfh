@@ -130,8 +130,8 @@ public static class Scheduling
 
     public static bool Qualified(Person p, DateOnly date, string skills) =>
         (p.QualifiedUntil is null || date <= p.QualifiedUntil) &&
-        skills.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-              .All(skill => p.Skills.Contains(skill, StringComparer.OrdinalIgnoreCase));
+        (string.IsNullOrWhiteSpace(skills) || skills.Split(',', StringSplitOptions.TrimEntries)
+            .All(skill => skill.Length > 0 && p.Skills.Contains(skill, StringComparer.OrdinalIgnoreCase)));
 
     private static bool Clash(State s, Seat a, Seat b) =>
         Overlap(a.Start, a.End, b.Start, b.End) ||
@@ -192,12 +192,14 @@ public static class Scheduling
                 var remote = model.Problem.NewBoolVar($"wfh{day.DayNumber}_{p.Id}");
                 model.Home.Add((day, p.Id), remote);
                 if (home.Contains(p.Id)) model.Problem.Add(remote == 1);
+                else if (!baseline && (day < s.Today || day == s.Today && s.Now.TimeOfDay.TotalMinutes >= p.Start))
+                    model.Problem.Add(remote == 0); // Closed shifts are not remaining opportunities.
             }
             model.Problem.Add(LinearExpr.Sum(available.Where(p => p.WfhEligible)
                 .Select(p => model.Home[(day, p.Id)])) <= Math.Min(cap, available.Count - minOffice));
         }
 
-        foreach (var done in s.Tasks.Where(t => t.UnitId == id && t.Date == day && t.Status == "Completed"))
+        foreach (var done in s.Tasks.Where(t => t.UnitId == id && t.Date == day && t.Status is "Completed" or "Interrupted"))
             model.RecordWork(s, done);
 
         var roles = Required(s, day, id).ToList();
@@ -225,6 +227,8 @@ public static class Scheduling
 
         foreach (var role in roles)
         {
+            if (string.IsNullOrWhiteSpace(role.Skill))
+                return $"Missing qualification requirements for {role.Name} on {when}.";
             if (role.Count < 0 || role.Count > available.Count)
                 return $"{when} needs {role.Count} distinct people for {role.Name}. Arrange qualified relief.";
             for (int i = 1; i <= role.Count; i++)
@@ -235,6 +239,12 @@ public static class Scheduling
                     return $"Duplicate seat for {role.Name} on {when}. Resolve the roster conflict.";
                 var prior = previous.FirstOrDefault()?.PersonId;
                 var locked = unlock ? fixedRows.FirstOrDefault()?.PersonId : prior;
+                if (unlock && day == s.Today && role.End <= s.Now.TimeOfDay.TotalMinutes)
+                {
+                    if (prior == null || locked != null && locked != prior)
+                        return $"The {role.Name} shift has ended. Historical seats cannot be assigned retroactively.";
+                    locked = prior;
+                }
                 var issue = Add(new(day, id, role.Id, null, i, role.Start, role.End, role.OnSite, locked, prior),
                     role.Skill, role.Name);
                 if (issue != null) return issue;
@@ -274,7 +284,7 @@ public static class Scheduling
     {
         var history = first.AddDays(-7 * Math.Clamp(s.Policy.RotationWeeks, 1, 52));
         var prior = s.Duties.Where(d => d.Status == "Published" && d.Date >= history && d.Date < first).ToList();
-        var workloads = s.Tasks.Where(t => t.Status is "Completed" or "Confirmed" &&
+        var workloads = s.Tasks.Where(t => t.Status is "Completed" or "Confirmed" or "Interrupted" &&
             t.Date >= history && t.Date < first).ToList();
         var peak = model.Problem.NewIntVar(0, 1000, "peak_workload");
         var costs = new List<LinearExpr>();
@@ -561,7 +571,22 @@ public static class Scheduling
             throw new RuleException("Only confirmed current or future work can be returned to draft.");
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 300)
             throw new RuleException("Give a reason up to 300 characters for releasing these assignments.");
+        if (task.Date == s.Today && task.End <= s.Now.TimeOfDay.TotalMinutes)
+            throw new RuleException("This interval has ended. Record the effort instead of removing worked time.");
         var former = task.People.ToArray();
+        if (task.Date == s.Today && task.Start < s.Now.TimeOfDay.TotalMinutes)
+        {
+            // Keep the elapsed assignment as history. Releasing the rest of the task
+            // cannot restore spent time or make its assignees free retroactively.
+            int until = (int)Math.Ceiling(s.Now.TimeOfDay.TotalMinutes);
+            s.Tasks.Add(new WorkItem
+            {
+                UnitId = task.UnitId, Date = task.Date, Name = task.Name, Skill = task.Skill, Count = task.Count,
+                Start = task.Start, End = until, Deadline = task.Deadline, OnSite = task.OnSite,
+                Priority = task.Priority, Status = "Interrupted", People = [..former],
+                ActualMinutes = (until - task.Start) * former.Length
+            });
+        }
         task.Status = "Draft";
         task.People = [];
         foreach (var person in former)
@@ -597,7 +622,7 @@ public static class Scheduling
             for (int i = 0; i < Math.Clamp(days, 1, 31); i++)
             {
                 var day = start.AddDays(i);
-                var tasks = s.Tasks.Where(t => t.UnitId == unit.Id && t.Date == day && t.Status != "Completed").ToList();
+                var tasks = s.Tasks.Where(t => t.UnitId == unit.Id && t.Date == day && t.Status is "Draft" or "Confirmed").ToList();
                 if (!s.Open(unit.Id, day) && tasks.Count == 0 &&
                     !s.Duties.Any(d => d.UnitId == unit.Id && d.Date == day && d.Status == "Published")) continue;
                 var status = s.People.Where(p => p.UnitId == unit.Id && s.Working(p, day))

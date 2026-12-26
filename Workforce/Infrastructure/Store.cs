@@ -8,7 +8,7 @@ namespace Workforce;
 /// The durable receipt orders concurrent callers across instances. Solving never holds
 /// a database transaction. The revision token and receipt CAS fence the atomic write.
 /// </summary>
-public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider clock)
+public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider clock, RunMode? mode=null)
 {
     private DateTime Utc => clock.GetUtcNow().UtcDateTime;
     public Task<State> ReadAsync(ClaimsPrincipal user) => Read(user.Subject(),null);
@@ -58,6 +58,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
 
     private async Task Write(string? subject,string key,Action<State> action)
     {
+        if(mode?.ReadOnly==true)throw new RuleException("The planner is in read-only mode. No changes have been made.");
         if(string.IsNullOrWhiteSpace(key)||key.Length>90)throw new RuleException("Invalid command identifier.");
         string actor=subject??"worker";
         await using var control=await factory.CreateDbContextAsync();
@@ -85,6 +86,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
                 var s=await Snapshot(db,subject,null);
                 var token=await db.Commands.SingleAsync(c=>c.Number==receipt.Number);
                 action(s);
+                db.ExportJobs.AddRange(s.NewExports);
                 Sync(db,s.People); Sync(db,s.Units); Sync(db,s.Roles); Sync(db,s.Rules); Sync(db,s.Accounts);
                 Sync(db,s.Changes); Sync(db,s.Requests); Sync(db,s.Tasks); Sync(db,s.Duties); Sync(db,s.Notices);
                 db.AddRange(s.History.Where(h=>db.Entry(h).State==EntityState.Detached));

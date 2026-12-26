@@ -300,4 +300,63 @@ public sealed class SchedulingTests
         Assert.Throws<RuleException>(() => Scheduling.ConfirmTask(s, task.Id, ["2"]));
         Assert.All(draft.Duties, d => Assert.Equal("Draft", d.Status));
     }
+
+    [Fact]
+    public void Remaining_capacity_excludes_elapsed_shifts_but_keeps_allocated_days()
+    {
+        var s = Scenario();
+        s.Requests.Add(Remote("1"));
+        s.Now = Monday.AddDays(4).ToDateTime(new TimeOnly(9, 0));
+        Assert.Equal(4, Scheduling.Week(s, Monday, baseline:true).Served);
+        Assert.Equal(1, Scheduling.Week(s, Monday).Served);
+        s.Now = s.Now.AddMinutes(-1);
+        Assert.Equal(2, Scheduling.Week(s, Monday).Served);
+    }
+
+    [Fact]
+    public void Interrupted_task_releases_only_the_remaining_time()
+    {
+        var s = Scenario();
+        s.Roles.Clear();
+        s.People[0].Skills.Add("Special");
+        s.People[0].MaxMinutes = 100;
+        var task = Scheduling.SaveTask(s, new() { Name="Checks", Skill="Special", UnitId=Unit,
+            Date=Monday, Start=540, End=630 });
+        Scheduling.ConfirmTask(s, task.Id, ["0"]);
+        s.UtcNow = s.Now = Monday.ToDateTime(new TimeOnly(10,0));
+        Scheduling.ReturnTask(s, task.Id, "Replan remaining work");
+        var left = new WorkItem { Name="Next", UnitId=Unit, Date=Monday, Start=600, End=640, Skill="Special" };
+        Assert.Null(Scheduling.Recommend(s, left).Error);
+        left.End = 641;
+        Assert.NotNull(Scheduling.Recommend(s, left).Error);
+        left.Start = 560;
+        left.End = 600;
+        Assert.NotNull(Scheduling.Evaluate(s, Monday, Unit, additional:[left]).Error);
+        Assert.Equal(90, Assert.Single(Scheduling.Forecast(s, Monday, 1)).DraftMinutes);
+    }
+
+    [Fact]
+    public void Historical_assignments_cannot_be_rewritten_by_rebalancing()
+    {
+        var s = Scenario();
+        var original = Scheduling.Draft(s, Unit, Monday, 1);
+        Scheduling.Publish(s, Unit, Monday, 1);
+        s.Now = Monday.ToDateTime(new TimeOnly(13, 0));
+        var next = Scheduling.Draft(s, Unit, Monday, 1);
+        Assert.Equal(original.Duties.Select(x => x.PersonId), next.Duties.Select(x => x.PersonId));
+        var seat = next.Duties[0];
+        var other = s.People.First(p => p.Id != seat.PersonId);
+        Assert.Throws<RuleException>(() => Scheduling.Draft(s, Unit, Monday, 1, seat.Id, other.Id));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",")]
+    [InlineData(" ,  , ")]
+    public void Missing_role_qualifications_never_turn_into_unrestricted_access(string skill)
+    {
+        var s = Scenario();
+        s.Roles[0].Skill = skill;
+        Assert.NotNull(Scheduling.Check(s, Monday, Unit));
+    }
 }

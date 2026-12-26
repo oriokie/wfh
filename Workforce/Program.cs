@@ -18,9 +18,10 @@ builder.Services.AddDbContextFactory<WorkforceDb>(o=>{
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Store>();
-builder.Services.AddHostedService<QueueWorker>();
+var readOnly=builder.Configuration.GetValue<bool>("Workforce:ReadOnly");
+if(!readOnly)builder.Services.AddHostedService<QueueWorker>();
 builder.Services.AddWorkforceExports();
-builder.Services.AddSingleton(new RunMode(demo));
+builder.Services.AddSingleton(new RunMode(demo,readOnly));
 var app=builder.Build();
 await using(var db=await app.Services.GetRequiredService<IDbContextFactory<WorkforceDb>>().CreateDbContextAsync())
 {
@@ -43,7 +44,11 @@ if(demo)
     });
 }
 app.MapWorkforceExports();
-app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode().Add(endpoint =>
+{
+    foreach (var options in endpoint.Metadata.OfType<Microsoft.AspNetCore.Http.Connections.HttpConnectionDispatcherOptions>())
+        options.CloseOnAuthenticationExpiration = true;
+});
 app.Run();
 
-public record RunMode(bool Demo);
+public record RunMode(bool Demo, bool ReadOnly=false);

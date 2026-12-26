@@ -8,6 +8,7 @@ public abstract class Entity
 }
 public class Policy : Entity
 {
+    public bool IsDemo { get; set; }
     public long Revision { get; set; }
     public int Version { get; set; } = 1;
     public long NextSequence { get; set; }
