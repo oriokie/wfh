@@ -18,7 +18,7 @@ builder.Services.AddDbContextFactory<WorkforceDb>(o=>{
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Store>();
-
+builder.Services.AddHostedService<QueueWorker>();
 builder.Services.AddWorkforceExports();
 builder.Services.AddSingleton(new RunMode(demo));
 var app=builder.Build();
