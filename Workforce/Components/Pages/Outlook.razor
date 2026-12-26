@@ -1,0 +1,145 @@
+@page "/outlook"
+@inherits PlannerPage
+<PageTitle>Workforce outlook</PageTitle>
+<div class="page-head">
+    <div><div class="eyebrow">Forecasts</div><h1>@(Me.Access == "Manager" ? "Department outlook" : "Unit outlook")</h1></div>
+    <a class="btn" href="/roster"><Icon Name="calendar-days" /> Roster studio</a>
+</div>
+<Feedback Error="@Error" Message="@Message" />
+
+@if (!Units.Any())
+{
+    <p class="panel">Only department managers and unit supervisors can view workforce forecasts.</p>
+}
+else
+{
+    var first = monthly ? new DateOnly(Day.Year, Day.Month, 1) : State.Monday(Day);
+    var length = monthly ? DateTime.DaysInMonth(first.Year, first.Month) : 7;
+    var rows = Scheduling.Forecast(S, first, length);
+    var risks = rows.Where(x => x.Warning != null).ToList();
+    var monday = State.Monday(Day);
+    <div class="stack">
+        <section class="panel stack">
+            <div class="fields">
+                <label>Reference date<input type="date" @bind="Day" @bind:after="Reset" /></label>
+                <label>Forecast period<select @bind="period"><option value="week">Week</option><option value="month">Month</option></select></label>
+            </div>
+            <div class="actions">
+                <button class="btn" @onclick="() => Move(-1)">Previous</button>
+                <strong>@first.ToString("d MMM") – @first.AddDays(length-1).ToString("d MMM yyyy")</strong>
+                <button class="btn" @onclick="() => Move(1)">Next</button>
+                <button class="btn" @onclick="Today">Today</button>
+            </div>
+        </section>
+        @if (Me.Access == "Manager")
+        {
+            var forecast = Scheduling.Week(S, Day);
+            var baseline = Scheduling.Week(S, Day, baseline:true);
+            <section class="panel stack">
+                <div class="page-head">
+                    <div>
+                        <div class="eyebrow">WFH entitlement · week of @monday.ToString("d MMM")</div>
+                        <h2>@(forecast.Error == null ? $"{forecast.Served} of {forecast.Eligible} people can be served" : "Coverage needs review")</h2>
+                    </div>
+                    @if (forecast.Error == null)
+                    {
+                        <span class="tag @(forecast.Optimal && forecast.Served < forecast.Eligible ? "warn" : "blue")">@(forecast.Optimal ? $"{forecast.Eligible - forecast.Served} unserved" : $"Upper bound {forecast.UpperBound}")</span>
+                    }
+                </div>
+                @if (forecast.Error != null) { <p role="alert">@forecast.Error</p> }
+                <div class="fields">
+                    <div><span class="muted">Configured places</span><h2>@forecast.Places</h2></div>
+                    <div><span class="muted">Before WFH bookings</span><h2>@(baseline.Error == null ? baseline.Served.ToString() : "Unavailable")</h2></div>
+                    <div><span class="muted">With existing bookings</span><h2>@(forecast.Error == null ? forecast.Served.ToString() : "Unavailable")</h2></div>
+                </div>
+                @if (forecast.Error == null)
+                {
+                    @foreach (var unit in Units)
+                    {
+                        int employees = S.People.Count(p => p.UnitId == unit.Id && p.Active && p.WfhEligible);
+                        int served = forecast.PerUnit.GetValueOrDefault(unit.Id);
+                        <div>
+                            <strong>@unit.Name</strong> · @served of @employees eligible
+                            <progress style="display:block;width:100%;accent-color:#087766" aria-label="@unit.Name" max="@Math.Max(1,employees)" value="@served"></progress>
+                        </div>
+                    }
+                }
+                <small class="muted">A feasible distribution across both units. The solver keeps planned absences, confirmed work and published shifts fixed. The simulation does not make bookings.</small>
+                <details>
+                    <summary>Trial a revised unit cap</summary>
+                    <div class="fields">
+                        <label>Unit<select @bind="TrialUnit" @bind:after="Reset">@foreach (var unit in Units) { <option value="@unit.Id">@unit.Name</option> }</select></label>
+                        <label>Daily WFH cap<input type="number" min="0" max="1000" @bind="trialCap" @bind:after="Reset" /></label>
+                    </div>
+                    <button class="btn" @onclick="Compare">Run trial</button>
+                    @if (trial != null)
+                    {
+                        <p role="status">@(trial.Error ?? $"{trial.Served} of {trial.Eligible} can be served. {(trial.Optimal ? "Capacity proven." : "Best feasible result.")}")</p>
+                    }
+                    <small class="muted">Dated exceptions and the department cap still apply. A spare place in one unit may not help another.</small>
+                </details>
+            </section>
+            var from = monday.AddDays(-7 * S.Policy.HistoryWeeks);
+            var competitive = S.Requests.Where(x => x.Kind == "WFH" && x.Holds)
+                .SelectMany(x => x.Dates.Where(d => d >= from && d < monday && Bookings.Competitive(d)).Select(d => x.PersonId)).ToList();
+            <section class="panel stack">
+                <div><div class="eyebrow">Monday and Friday access</div><h2>Competitive days</h2></div>
+                <div class="actions">
+                    <span class="tag blue">@competitive.Count booked</span>
+                    <span class="tag">@competitive.Distinct().Count() recipients</span>
+                    <span class="tag">@competitive.GroupBy(p => p).Count(g => g.Count() > 1) repeat recipients</span>
+                </div>
+                <small class="muted">Prior @S.Policy.HistoryWeeks weeks · @from.ToString("d MMM")–@monday.AddDays(-1).ToString("d MMM"). Includes future reservations in this window. Cancelled bookings are excluded.</small>
+            </section>
+        }
+        <section class="panel stack">
+            <div class="page-head">
+                <h2>Daily coverage</h2><span class="tag @(risks.Count == 0 ? "good" : "warn")">@risks.Count warnings</span>
+            </div>
+            <div class="fields">
+                <div><span class="muted">Confirmed work</span><h2>@rows.Sum(x => x.ConfirmedMinutes) min</h2></div>
+                <div><span class="muted">Draft workload</span><h2>@rows.Sum(x => x.DraftMinutes) min</h2></div>
+                <div><span class="muted">Draft work at risk</span><h2>@rows.Sum(x => x.AtRiskMinutes) min</h2></div>
+            </div>
+            <small class="muted">Totals are person-minutes. Drafts are tested together in priority and deadline order. Risk includes all work on each blocked task.</small>
+            @foreach (var issue in risks)
+            {
+                <div role="status"><b>@S.Unit(issue.Unit).Name · @issue.Day.ToString("d MMM")</b><p>@issue.Warning</p>
+                    <a class="btn" href="@Link(issue, issue.AtRiskMinutes > 0 ? "tasks" : "roster")">@(issue.AtRiskMinutes > 0 ? "Review tasks" : "Review shift")</a>
+                </div>
+            }
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Date</th><th>Unit</th><th>Office</th><th>WFH</th><th>Away</th><th>Role seats</th><th>Cover</th></tr></thead>
+                    <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <th scope="row"><a href="@Link(row, "roster")">@row.Day.ToString("ddd d MMM")</a></th>
+                            <td>@S.Unit(row.Unit).Name</td><td>@row.Office</td><td>@row.Remote</td><td>@row.Away</td><td>@row.Required</td>
+                            <td><span class="tag @(row.Warning == null ? "good" : "warn")">@(row.Warning == null ? "Feasible" : "Review")</span></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (rows.Count == 0) { <p class="muted">No operating days in this period.</p> }
+        </section>
+    </div>
+}
+@code {
+    private string period = "week";
+    private bool monthly => period == "month";
+    private DateOnly? focus;
+    private DateOnly Day { get => focus ?? (S.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? State.Monday(S.Today).AddDays(7) : S.Today); set => focus = value; }
+    private IEnumerable<Unit> Units => S.Units.Where(u => u.Active && Me.CanManage(u.Id));
+    private int trialCap = 2;
+    private string? trialId;
+    private string TrialUnit { get => trialId ?? Units.First().Id; set => trialId = value; }
+    private Scheduling.Capacity? trial;
+    private void Compare() => trial = Scheduling.Week(S, Day, trialUnit: TrialUnit, trialCap: Math.Clamp(trialCap, 0, 1000));
+    private void Reset() => trial = null;
+    private void Move(int n) { Day = monthly ? Day.AddMonths(n) : Day.AddDays(7 * n); Reset(); }
+    private void Today() { Day = S.Today; Reset(); }
+    private static string Link(Scheduling.Pressure row, string path) => $"/{path}?unit={Uri.EscapeDataString(row.Unit)}&date={row.Day:yyyy-MM-dd}";
+}

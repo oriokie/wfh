@@ -1,0 +1,15 @@
+bin/
+obj/
+.env
+*.db*
+*.sqlite*
+.vs/
+.vscode/
+*.user
+.DS_Store
+node_modules/
+test-results/
+playwright-report/
+TestResults/
+appsettings.*.local.json
+**/wwwroot/exports

@@ -1,0 +1,549 @@
+@page "/calendar"
+@inherits PlannerPage
+@implements IDisposable
+@inject ExportService Exports
+
+<PageTitle>Workforce calendar</PageTitle>
+<Feedback Error="@Error" Message="@Message" />
+@if (S is not null && Me.Active)
+{
+    var data = Display();
+    var unit = UnitId;
+    var days = data.Days;
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">@S.Unit(unit).Name</div>
+            <h1>Workforce calendar</h1>
+            <div class="muted">@data.Scope · @data.Zone · Revision @data.Revision</div>
+        </div>
+        <div class="actions">
+            <button @ref="downloadButton" class="btn" @onclick="OpenDownloads" aria-expanded="@((download) ? "true" : "false")">
+                <Icon Name="download" /> Download
+            </button>
+            <a class="btn primary" href="@PlanUrl"><Icon Name="plus" /> Plan time</a>
+        </div>
+    </div>
+    @if (download)
+    {
+        <section class="panel cal-file" aria-labelledby="file-title" @onkeydown="CloseOnEscape">
+            <div class="cal-row">
+                <h2 id="file-title" tabindex="-1" @ref="fileTitle">Download schedule</h2>
+                <button class="btn" @onclick="CloseDownloads">Close</button>
+            </div>
+            @if (progress is null)
+            {
+                <fieldset disabled="@preparing">
+                    <div class="cal-options">
+                        <button class="cal-option" aria-pressed="@(((!ics)) ? "true" : "false")" @onclick="() => Format(false)">
+                            <Icon Name="file-spreadsheet" /> Excel workbook
+                        </button>
+                        <button class="cal-option" aria-pressed="@((ics) ? "true" : "false")" @onclick="() => Format(true)">
+                            <Icon Name="calendar-plus" /> Calendar file (.ics)
+                        </button>
+                    </div>
+                    <div class="fields">
+                        <label>Period
+                            <select @bind="period">
+                                <option>Month</option><option>Full year</option>
+                                @if (ics) { <option>Week</option><option>Custom dates</option> }
+                            </select>
+                        </label>
+                        @if (period=="Full year")
+                        {
+                            <label>Year<input type="number" min="1901" max="9997" @bind="year" /></label>
+                        }
+                        else if (period=="Month")
+                        {
+                            <label>Month<input type="month" min="1901-01" max="9997-12" value="@MonthValue" @onchange="ChooseMonth" /></label>
+                        }
+                        else
+                        {
+                            <label>@(period=="Week" ? "Week containing" : "From")<input type="date" @bind="from" /></label>
+                            @if (period=="Custom dates") { <label>Through<input type="date" @bind="to" /></label> }
+                        }
+                    </div>
+                    @if (ics)
+                    {
+                        <div class="cal-options">
+                            @if (scope!="" && Me.CanManage(scope))
+                            {
+                                <label><input type="checkbox" @bind="shared" /> Include the selected team</label>
+                            }
+                            <label><input type="checkbox" @bind="includeDuties" /> Published duties</label>
+                            <label><input type="checkbox" @bind="includeTasks" /> Confirmed tasks</label>
+                        </div>
+                        <p>WFH and planned leave are included when they match the status filter. Import into a separate calendar. Replace the old import when plans change to avoid duplicates.</p>
+                    }
+                    @{
+                        var preview = Preview();
+                        var empty = preview is null || (ics ? preview.Events.Length==0 : !preview.Days.Any(d=>d.Counts.Sum()>0));
+                    }
+                    @if (preview is not null)
+                    {
+                        <div class="cal-context" aria-live="polite">
+                            <strong>@preview.Scope · @preview.Filter</strong>
+                            <span>@DateSpan(preview.First,preview.Last) · @preview.Zone</span>
+                            <span>@(ics ? $"{preview.Events.Length} events" : period=="Month" ? "2 sheets" : "13 sheets") · Revision @S.Revision as of @S.Now.ToString("d MMM yyyy, HH:mm")</span>
+                        </div>
+                        @if (empty) { <p role="status">No matching entries. Change the period or calendar filters.</p> }
+                    }
+                    else { <p role="alert">@previewError</p> }
+                    <p class="muted">This copy will not update automatically. Keep it secure. Access to a saved file cannot be revoked.</p>
+                    <button class="btn primary" disabled="@(empty || preparing)" @onclick="Prepare">
+                        @(preparing ? "Saving snapshot…" : "Prepare file")
+                    </button>
+                </fieldset>
+            }
+            else
+            {
+                <div class="cal-context" role="status">
+                    <strong>@progress.Name</strong>
+                    <span>@progress.Status · Link expires @progress.Expires.ToString("HH:mm") UTC</span>
+                    @if (progress.Changed) { <strong>A newer revision exists. Prepare a fresh file for the latest plan.</strong> }
+                </div>
+                <div class="actions">
+                    @if (progress.Status=="Ready")
+                    {
+                        <a class="btn primary" href="@($"/exports/{progress.Id}")" download data-enhance-nav="false"><Icon Name="download" /> @(progress.Name.EndsWith(".ics") ? "Download calendar" : "Download Excel")</a>
+                        <button class="btn" @onclick="OpenDownloads">Prepare another</button>
+                    }
+                    @if (progress.Status=="Failed") { <button class="btn primary" @onclick="Retry">Retry</button> }
+                    <button class="btn" @onclick="Cancel">@(progress.Status=="Ready" ? "Remove file" : "Cancel")</button>
+                </div>
+            }
+            @if (fileError!="")
+            {
+                <p role="alert">@fileError</p>
+                <button class="btn" @onclick="OpenDownloads">Refresh</button>
+            }
+        </section>
+    }
+    <section class="cal-tools" aria-label="Calendar options">
+        <div class="cal-row">
+            <div class="cal-navigate">
+                <button class="btn" aria-label="Previous period" @onclick="() => Move(-1)"><Icon Name="chevron-left" /></button>
+                <button class="btn" @onclick="() => Jump(S.Today)">Today</button>
+                <button class="btn" aria-label="Next period" @onclick="() => Move(1)"><Icon Name="chevron-right" /></button>
+                <strong aria-live="polite">@Caption(data)</strong>
+            </div>
+            <div class="cal-switch" role="group" aria-label="Calendar view">
+                @foreach (var v in views)
+                {
+                    <button aria-pressed="@(((view==v)) ? "true" : "false")" @onclick="() => ChangeView(v)">@v</button>
+                }
+            </div>
+        </div>
+        <div class="cal-filters">
+            <label>Calendar scope
+                <select @bind="scope" @bind:after="ChangeScope">
+                    <option value="">My schedule</option>
+                    @foreach (var u in S.Units.Where(u=>u.Active && (Me.UnitId==u.Id || Me.CanManage(u.Id))))
+                    {
+                        <option value="@u.Id">@u.Name@(Me.CanManage(u.Id) ? "" : " totals")</option>
+                    }
+                </select>
+            </label>
+            @if (scope!="" && Me.CanManage(scope))
+            {
+                <label>Employee
+                    <select @bind="employee" @bind:after="Refresh">
+                        <option value="">All employees</option>
+                        @foreach(var member in S.People.Where(p=>p.UnitId==scope && p.Active).OrderBy(p=>p.Name))
+                        { <option value="@member.Id">@member.Name</option> }
+                    </select>
+                </label>
+            }
+            <label>Status
+                <select @bind="filter" @bind:after="Refresh">
+                    <option value="All">All statuses</option>
+                    @foreach (var status in CalendarFiles.Labels) { <option>@status</option> }
+                </select>
+            </label>
+            <label>Go to date<input type="date" min="1901-01-01" max="9997-12-31" @bind="anchor" @bind:after="ChangedDate" /></label>
+            <button class="btn" @onclick="Refresh"><Icon Name="refresh-cw" /> Refresh</button>
+        </div>
+    </section>
+    @if (!days.Any(d=>d.Counts.Sum()>0)) { <p role="status" class="cal-context">No matching entries in this period.</p> }
+    @if (detail is { } chosen)
+    {
+        <section class="panel cal-detail" aria-labelledby="detail-title">
+            <div class="cal-row">
+                <h2 id="detail-title" tabindex="-1" @ref="detailTitle">@chosen.ToString("dddd, d MMMM yyyy")</h2>
+                <button class="btn" @onclick="CloseDetail">Close details</button>
+            </div>
+            <p><strong>@S.Unit(unit).Name</strong> · @dayCheck</p>
+            <div class="cal-people">
+                @foreach (var person in VisiblePeople(data,chosen))
+                {
+                    <div>
+                        <strong>@person.Name</strong>
+                        <span class="cal-chip @person.Status">@person.Status</span>
+                        @foreach (var work in Work(person.Id,chosen)) { <small>@work</small> }
+                    </div>
+                }
+            </div>
+            @if (data.Names.Length==0) { <p>@StatusText(days.Single(x=>x.Date==chosen))</p> }
+            <div class="actions">
+                <a class="btn primary" href="@PlanUrl">Check availability</a>
+                <button class="btn" @onclick="() => ChangeView(Week)">Open week</button>
+            </div>
+        </section>
+    }
+    <div class="cal-legend">
+        @foreach (var item in CalendarFiles.Labels.Where((x,i)=>days.Any(d=>d.Counts[i]>0)))
+        {
+            <span class="cal-chip @item">@item</span>
+        }
+        <span class="muted">Away means planned time off. Review is a temporary hold.</span>
+    </div>
+    @if (view == Week)
+    {
+        <section class="cal-week cal-wide">
+            <table>
+                <caption class="cal-hidden">Week starting @data.First.ToLongDateString()</caption>
+                <thead><tr>
+                    <th scope="col">@(data.Names.Length>0 ? "Employee" : "Status")</th>
+                    @foreach(var d in days)
+                    {
+                        <th scope="col">
+                            <button class="cal-dayhead @DayClass(d)" @onclick="() => Inspect(d.Date)">
+                                @d.Date.ToString("ddd") <b>@d.Date.Day</b>
+                            </button>
+                        </th>
+                    }
+                </tr></thead>
+                <tbody>
+                    @for(int i=0;i<(data.Names.Length>0 ? data.Names.Length : CalendarFiles.Labels.Length);i++)
+                    {
+                        var row=i;
+                        var title=data.Names.Length>0 ? data.Names[row] : CalendarFiles.Labels[row];
+                        <tr>
+                            <th scope="row"><span class="cal-initial">@Initials(title)</span>@title</th>
+                            @foreach(var d in days)
+                            {
+                                string status=data.Names.Length>0 ? d.Status[row] : title;
+                                var text=data.Names.Length>0 ? status : d.Counts[row].ToString();
+                                <td>
+                                    @if(text!="")
+                                    {
+                                        <button class="cal-cell" aria-label="@($"{title}, {d.Date:D}, {text}")" @onclick="() => Inspect(d.Date)">
+                                            <span class="cal-chip @status">@text</span>
+                                            @if (data.Names.Length>0)
+                                            {
+                                                @foreach (var assignment in Work(displayedPeople[row].Id,d.Date))
+                                                { <small>@assignment</small> }
+                                            }
+                                        </button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><th scope="row">In office</th>@foreach(var d in days) { <td>@d.Counts[0]</td> }</tr>
+                    <tr><th scope="row">Unit margin</th>@foreach(var d in days) { <td class="@(risks[d.Date].Risk ? "cal-risk" : "")">@Margin(d.Date)</td> }</tr>
+                </tfoot>
+            </table>
+        </section>
+    }
+    @if (view=="Month")
+    {
+        <section class="cal-month cal-wide" aria-label="Monthly calendar">
+            @foreach(var day in weekdays){ <b class="cal-head">@day</b> }
+            @for(int i=0;i<days[0].Date.DayNumber%7;i++){ <div class="cal-out"></div> }
+            @foreach(var d in days)
+            {
+                <button class="cal-date @DayClass(d)" @onclick="() => Inspect(d.Date)" aria-label="@DayText(d)">
+                    <span class="cal-number">@d.Date.Day</span>
+                    <span class="cal-badges">
+                        @for(int i=0;i<d.Counts.Length;i++)
+                        {
+                            if(d.Counts[i]==0) continue;
+                            var label=CalendarFiles.Labels[i];
+                            <span class="cal-chip @label">@d.Counts[i] @label</span>
+                        }
+                    </span>
+                    @if(d.Note!="") { <small>@d.Note</small> }
+                    @if(risks[d.Date].Risk) { <small class="cal-risk">Check staffing</small> }
+                    @if(risks[d.Date].Draft>0) { <small>@risks[d.Date].Draft min draft work</small> }
+                </button>
+            }
+        </section>
+    }
+    @if (view=="Year")
+    {
+        <section class="cal-year" aria-label="Year calendar">
+            @foreach (var month in days.GroupBy(d=>d.Date.Month))
+            {
+                var date=month.First().Date;
+                var summary=MonthSummary(month);
+                <article>
+                    <button class="cal-month-title" @onclick="() => OpenMonth(date)">@date.ToString("MMMM") <Icon Name="chevron-right" /></button>
+                    <div class="cal-mini">
+                        @foreach(var day in weekdays){<small>@day[..1]</small>}
+                        @for(int i=0;i<date.DayNumber%7;i++){<span></span>}
+                        @foreach(var d in month)
+                        {
+                            <button class="@DayClass(d)" @onclick="() => OpenMonth(d.Date)" aria-label="@DayText(d)" title="@DayText(d)">@d.Date.Day</button>
+                        }
+                    </div>
+                    <small>@summary</small>
+                </article>
+            }
+        </section>
+    }
+    else
+    {
+        <section class="cal-list @(view=="List" ? "" : "cal-mobile")" aria-label="Dates">
+            @foreach(var d in days)
+            {
+                <button class="@DayClass(d)" @onclick="() => Inspect(d.Date)">
+                    <span><strong>@d.Date.ToString("ddd d MMM")</strong><small>@d.Note</small></span>
+                    <span>@StatusText(d) @if(risks[d.Date].Risk) { <small class="cal-risk">Check staffing</small> }</span>
+                    <Icon Name="chevron-right" />
+                </button>
+            }
+        </section>
+    }
+    <p class="muted cal-note">Unit margin compares the full on-site headcount with the minimum. Select a day to check qualified cover. Staffing warnings include unfilled draft demand.</p>
+    @foreach (var d in days.Where(d=>view==Week && d.Note.Length>0)) { <p>@d.Date.ToString("ddd d MMM") · @d.Note</p> }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name="date")] public string? DateKey { get; set; }
+    [SupplyParameterFromQuery(Name="view")] public string? ViewKey { get; set; }
+    [SupplyParameterFromQuery(Name="unit")] public string? UnitKey { get; set; }
+    private const string Week = "Week";
+    private static readonly string[] views = [Week,"Month","Year","List"];
+    private static readonly string[] weekdays = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+    private string view = Week, scope="", filter="All", employee="", dayCheck="";
+    private string UnitId => scope=="" ? Me.UnitId : scope;
+    private string PlanUrl => $"/plan?date={anchor:yyyy-MM-dd}";
+    private DateOnly anchor;
+    private DateOnly? detail;
+    private bool initialized, download, preparing, ics, includeTasks, includeDuties, shared;
+    private string period="Month",fileError="",previewError="";
+    private int year;
+    private DateOnly from,to;
+    private string MonthValue => from.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);
+    private ElementReference downloadButton,fileTitle,detailTitle;
+    private string focus="";
+    private ExportProgress? progress;
+    private CancellationTokenSource lifetime = new();
+    private CalendarSnapshot? shown;
+    private long lastRevision=-1;
+    private Person[] displayedPeople = [];
+    private record Pressure(int? Margin,int Draft,bool Risk);
+    private Dictionary<DateOnly,Pressure> risks = [];
+
+    private CalendarSnapshot Display()
+    {
+        if (!initialized)
+        {
+            initialized=true;
+            anchor=DateOnly.TryParseExact(DateKey,"yyyy-MM-dd",null,System.Globalization.DateTimeStyles.None,out var date)
+                && date.Year is >=1901 and <=9997 ? date : S.Today;
+            view=views.FirstOrDefault(v=>v.Equals(ViewKey,StringComparison.OrdinalIgnoreCase)) ?? Week;
+            scope=UnitKey ?? "";
+        }
+        if (shown!=null && lastRevision==S.Revision) return shown;
+        if (scope!="" && !S.Units.Any(u=>u.Id==scope && u.Active && (Me.CanManage(u.Id) || u.Id==Me.UnitId))) scope="";
+        if (scope=="" || !Me.CanManage(scope) || !S.People.Any(p=>p.UnitId==scope && p.Active && p.Id==employee)) employee="";
+        var first = view switch { Week=>State.Monday(anchor), "Year"=>new DateOnly(anchor.Year,1,1), _=>new DateOnly(anchor.Year,anchor.Month,1) };
+        var last = view switch { Week=>first.AddDays(6), "Year"=>first.AddYears(1).AddDays(-1), _=>first.AddMonths(1).AddDays(-1) };
+        var query = new CalendarQuery(first,last,scope,employee,filter);
+        var (people,named)=query.Authorize(S);
+        displayedPeople=named ? people : [];
+        shown=query.Capture(S);
+        var unitId=UnitId;
+        var unit=S.Unit(unitId);
+        var full=unit.Active ? new CalendarQuery(first,last,unitId).Capture(S) : shown;
+        risks.Clear();
+        foreach (var day in full.Days)
+        {
+            var rule=S.Rule(unitId,day.Date);
+            var open=S.Open(unitId,day.Date);
+            int? margin=open ? day.Counts[0] - (rule?.MinOffice ?? unit.MinOffice) : null;
+            var demand=S.Tasks.Where(t=>t.Date==day.Date && t.UnitId==unitId && t.Status=="Draft")
+                .Sum(t=>Math.Max(0,t.Count-t.People.Count)*Math.Max(0,t.End-t.Start));
+            var issue=open && (margin<0 || day.Counts[0]+day.Counts[1]<(rule?.MinStaff ?? unit.MinStaff)
+                || day.Counts[2]>(rule?.MaxAway ?? unit.MaxAway));
+            risks[day.Date]=new(margin,demand,issue || demand>0);
+        }
+        lastRevision=S.Revision;
+        return shown;
+    }
+    private static string Initials(string name) => string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(n=>n[0]));
+    private static string DateSpan(DateOnly a,DateOnly b) => $"{a:d MMM yyyy} – {b:d MMM yyyy}";
+    private string Caption(CalendarSnapshot d) => view switch {
+        Week => d.First.Year==d.Last.Year ? $"{d.First:d MMM} – {d.Last:d MMM yyyy}" : DateSpan(d.First,d.Last),
+        "Year" => anchor.Year.ToString(), _ => anchor.ToString("MMMM yyyy")
+    };
+    private string Margin(DateOnly day) => risks[day].Margin?.ToString("+0;-0;0") ?? "Closed";
+    private string MonthSummary(IEnumerable<CalendarDay> days)
+    {
+        var values=days.Select(d=>risks[d.Date]).ToArray();
+        var lowest=values.Min(r=>r.Margin);
+        return (lowest is null ? "Closed" : $"Lowest margin {lowest:+0;-0;0}") + $" · {values.Sum(r=>r.Draft)} min unfilled";
+    }
+    private static string StatusText(CalendarDay day) => day.Counts.Sum()==0 ? "No match" :
+        string.Join(" · ",CalendarFiles.Labels.Select((s,i)=>day.Counts[i]==0 ? "" : $"{day.Counts[i]} {s}").Where(x=>x!=""));
+    private string DayText(CalendarDay d) => $"{d.Date:D}, {StatusText(d)}{(d.Note.Length==0 ? "" : ", "+d.Note)}, unit margin {Margin(d.Date)}" +
+        (risks[d.Date].Risk ? ", check staffing" : "");
+    private string DayClass(CalendarDay d) => string.Join(" ",d.Date==S.Today ? "today" : "",
+        risks[d.Date].Risk ? "warning" : risks[d.Date].Margin==null ? "closed" : "",
+        detail==d.Date ? "selected" : "",d.Counts.Sum()==0 ? "nomatch" : "");
+    private IEnumerable<(string Id,string Name,string Status)> VisiblePeople(CalendarSnapshot data,DateOnly date)
+    {
+        var row=data.Days.Single(d=>d.Date==date);
+        return displayedPeople.Select((p,i)=>(p.Id,p.Name,Status:row.Status[i])).Where(p=>p.Status!="");
+    }
+    private IEnumerable<string> Work(string id,DateOnly day)
+    {
+        foreach(var duty in S.Duties.Where(d=>d.Date==day && d.UnitId==UnitId && d.PersonId==id && d.Status=="Published"))
+            if(S.Roles.FirstOrDefault(r=>r.Id==duty.RoleId && r.UnitId==UnitId) is {} role)
+                yield return $"{Scheduling.Time(role.Start)}–{Scheduling.Time(role.End)} {role.Name}";
+        foreach(var t in S.Tasks.Where(t=>t.Date==day && t.UnitId==UnitId && t.People.Contains(id) && t.Status=="Confirmed"))
+            yield return $"{Scheduling.Time(t.Start)}–{Scheduling.Time(t.End)} {t.Name}";
+    }
+    private async Task Inspect(DateOnly day)
+    {
+        await Reload();
+        if (S==null || !Me.Active) return;
+        shown=null;
+        anchor=day;
+        Display();
+        detail=day;
+        dayCheck = "Checking qualified cover…";
+        focus="detail";
+        StateHasChanged();
+        var state=S;
+        var unit=UnitId;
+        var issue=state.Open(unit,day) ? await Task.Run(()=> Scheduling.Check(state,day,unit)) : "Closed";
+        if (detail!=day || state!=S || unit!=UnitId) return;
+        dayCheck=issue switch
+        {
+            "Closed"=>"No scheduled work.",
+            null=>"Required roles can be covered at this revision.",
+            _ when Me.CanManage(unit)=>issue,
+            _=>"Coverage is not verified. Check another date or contact your supervisor."
+        };
+        if (risks[day].Draft>0) dayCheck+=$" {risks[day].Draft} minutes of draft demand remain unfilled.";
+    }
+    private void CloseDetail() { detail=null; }
+    private void Reset() { shown=null; CloseDetail(); download=false; }
+    private async Task ChangeScope()
+    {
+        var selected=scope;
+        scope="";
+        employee="";
+        shared=false;
+        await Refresh();
+        scope=selected;
+        shown=null;
+    }
+    private async Task Refresh() { Reset(); await Reload(); }
+    private void Jump(DateOnly day) { if(day.Year is >=1901 and <=9997) anchor=day; Reset(); }
+    private void ChangedDate() { if (anchor.Year is <1901 or >9997) anchor=S.Today; Reset(); }
+    private void Move(int direction) => Jump(view switch { Week=>anchor.AddDays(7*direction), "Year"=>anchor.AddYears(direction), _=>anchor.AddMonths(direction) });
+    private void ChangeView(string v) { view=v; Reset(); }
+    private void OpenMonth(DateOnly day) { Jump(day); ChangeView("Month"); }
+
+    private async Task OpenDownloads()
+    {
+        await Refresh();
+        if (S==null || !Me.Active) return;
+        if(progress?.Status=="Ready") progress=null;
+        from=anchor;to=anchor;year=anchor.Year;
+        Format(false);
+        period=view=="Year" ? "Full year" : "Month";
+        download=true;
+        fileError="";
+        focus="download";
+        if (progress!=null) await Poll(progress.Id);
+    }
+    private void Format(bool i)
+    {
+        ics=i;
+        if(!i && period is "Week" or "Custom dates") period="Month";
+        shared=includeTasks=includeDuties=false;
+        fileError="";
+    }
+    private void ChooseMonth(ChangeEventArgs args)
+    {
+        if(DateOnly.TryParseExact(args.Value+"-01","yyyy-MM-dd",null,System.Globalization.DateTimeStyles.None,out var day))
+        { from=day; year=day.Year; }
+    }
+    private CalendarQuery Options()
+    {
+        if (period=="Full year" && year is <1901 or >9997 || from.Year is <1901 or >9997)
+            throw new RuleException("Choose a year between 1901 and 9997.");
+        var first=period switch { "Month"=>new DateOnly(from.Year,from.Month,1), "Full year"=>new DateOnly(year,1,1),
+            Week=>State.Monday(from),_=>from };
+        var last=period switch { "Month"=>first.AddMonths(1).AddDays(-1),"Full year"=>first.AddYears(1).AddDays(-1),
+            Week=>first.AddDays(6),_=>to };
+        var mine=ics && !shared;
+        return new(first,last,mine ? "" : scope,mine ? "" : employee,filter,ics,includeDuties,includeTasks);
+    }
+    private CalendarSnapshot? Preview()
+    {
+        try { return Options().Capture(S); }
+        catch(RuleException ex) { previewError=ex.Message; return null; }
+    }
+    private async Task Prepare()
+    {
+        if(preparing || progress!=null) return;
+        fileError="";
+        preparing=true;
+        try
+        {
+            var id=await Exports.PrepareAsync(User,Options(),S.Revision);
+            await Poll(id);
+        }
+        catch(RuleException ex) { fileError=ex.Message; }
+        catch(Exception) { fileError="The export service is unavailable. Refresh and try again."; }
+        finally { preparing=false; }
+    }
+    private async Task Poll(string id,string? action=null)
+    {
+        var ct=lifetime.Token;
+        fileError="";
+        try
+        {
+            do
+            {
+                var update=await Exports.ProgressAsync(User,id,action);
+                if (ct.IsCancellationRequested) return;
+                progress=action=="cancel" ? null : update;
+                action=null;
+                StateHasChanged();
+                if(progress==null || progress.Status is "Ready" or "Failed") break;
+                await Task.Delay(850,ct);
+            } while(download && progress?.Id==id);
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
+        catch(RuleException ex) { progress=null; fileError=ex.Message; }
+        catch(Exception) { fileError="Unable to check this export. Refresh or try again."; }
+    }
+    private Task Retry()=>progress==null ? Task.CompletedTask : Poll(progress.Id,"retry");
+    private async Task Cancel()
+    {
+        if(progress!=null) await Poll(progress.Id,"cancel");
+        await Reload();
+    }
+    private async Task CloseDownloads()
+    {
+        download=false;
+        await downloadButton.FocusAsync();
+    }
+    private async Task CloseOnEscape(KeyboardEventArgs e) { if(e.Key=="Escape") await CloseDownloads(); }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target=focus;
+        focus="";
+        if (target=="download" && download) await fileTitle.FocusAsync();
+        if (target=="detail" && detail!=null) await detailTitle.FocusAsync();
+    }
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}

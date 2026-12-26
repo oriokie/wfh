@@ -1,0 +1,357 @@
+@page "/settings"
+@inherits PlannerPage
+@using System.Text.Json
+<PageTitle>Settings · Workforce</PageTitle>
+
+<div class="page-head">
+    <div><div class="eyebrow">Administration</div><h1>Settings</h1></div>
+    <span class="tag blue">Policy v@(S.Policy.Version)</span>
+</div>
+<Feedback Error="@Error" Message="@Message" />
+@if (!Me.Admin)
+{
+    <section class="panel">Administrator access is required to change department settings.</section>
+}
+else
+{
+    <div class="stack">
+        <div class="actions" role="group" aria-label="Settings areas">
+            @foreach (var section in Sections)
+            {
+                <button class="btn @(area == section ? "primary" : "")" aria-pressed="@(((area == section)) ? "true" : "false")"
+                    @onclick="() => Switch(section)">@(section)</button>
+            }
+        </div>
+        @if (area == "Audit history")
+        {
+            <section class="panel stack">
+                <div class="page-head">
+                    <h2>Recent decisions</h2>
+                    <button class="btn" @onclick="Reload">Refresh</button>
+                </div>
+                <div class="fields">
+                    <label>Filter by event or record<input type="search" @bind="search" @bind:event="oninput" placeholder="Example: Policy updated" /></label>
+                    <label>Version<select @bind="version"><option value="0">All versions</option>
+                        @foreach (var v in S.History.Select(x => x.Version).Distinct().OrderDescending()) { <option value="@v">v@(v)</option> }
+                    </select></label>
+                </div>
+                <small class="muted">Search up to 500 recent entries. All times are UTC.</small>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>When</th><th>Actor</th><th>Event</th><th>Version</th><th>Evidence</th></tr></thead>
+                        <tbody>
+                        @foreach (var log in History)
+                        {
+                            <tr>
+                                <td>@log.At.ToString("d MMM yy HH:mm")</td>
+                                <td>@(S.People.Find(p => p.Id == log.Actor)?.Name ?? "System")</td>
+                                <td>@log.Action</td><td>v@(log.Version)</td>
+                                <td><details><summary>Details</summary><p style="overflow-wrap:anywhere;white-space:normal;max-width:32rem">@log.Detail</p></details></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                @if (!History.Any()) { <p>No matching events in the recent history.</p> }
+            </section>
+        }
+        else
+        {
+            @if (area != "Planning rules")
+            {
+                <div class="panel stack">
+                    <div class="fields">
+                        <label>Choose a record
+                            <select value="@Selection" @onchange="Select">
+                                <option value="">New record</option>
+                                @foreach (var row in Rows)
+                                {
+                                    <option value="@row.Id">@Label(row)</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <div class="actions">
+                        <button class="btn" @onclick="New"><Icon Name="plus" /> Add @Singular</button>
+                        <small class="muted">@Rows.Count() records · Choose an existing entry to edit it.</small>
+                    </div>
+                </div>
+            }
+            <section class="panel stack" @key="Draft.Id">
+                <div class="page-head">
+                    <h2>@(area == "Planning rules" ? area : (Selection == "" ? "New " : "Edit ") + Singular)</h2>
+                    <span class="tag">Draft</span>
+                </div>
+                @if (Draft is Policy policy)
+                {
+                    <h3>Working from home</h3>
+                    <div class="fields">
+                        <label>Daily department limit<input type="number" min="0" max="10000" @bind="policy.DailyCap" /></label>
+                        <label>Booking window · calendar days<input type="number" min="1" max="365" @bind="policy.WindowDays" /></label>
+                        <label>Competitive history · weeks<input type="number" min="1" max="104" @bind="policy.HistoryWeeks" /></label>
+                        <label>Release · operating days ahead<input type="number" min="1" @bind="policy.ReleaseDays" /></label>
+                    </div>
+                    <p class="muted">One WFH day per week. Monday and Friday open at 09:00 for priority bookings. Remaining places release at noon. Existing queue entries retain their release time and scoring period.</p>
+                    <h3>Operational review</h3>
+                    <label class="actions"><input type="checkbox" @bind="policy.ManagerExceptions" /> Restrict WFH and staffing exceptions to independent department managers</label>
+                    <small class="muted">When off, a different supervisor of the affected unit can also review an exception. The coverage checks always apply.</small>
+                    <label class="actions"><input type="checkbox" style="width:auto" @bind="policy.LeaveReview" /> Require local leave review</label>
+                    <small class="muted">Off by default. Formal leave applications and decisions stay in the corporate system. Existing holds keep their review status.</small>
+                    <label class="actions"><input type="checkbox" style="width:auto" @bind="policy.PublicationReview" /> Require independent manager review before publishing a roster</label>
+                    <div class="fields">
+                        <label>Review escalation · hours<input type="number" min="1" max="720" @bind="policy.ReviewHours" /></label>
+                        <label>Role rotation history · weeks<input type="number" min="1" max="104" @bind="policy.RotationWeeks" /></label>
+                        <label>Department time zone<select @bind="policy.Zone">
+                            @foreach (var zone in Zones) { <option value="@zone">@zone</option> }
+                        </select></label>
+                    </div>
+                    <label class="actions"><input type="checkbox" @bind="policy.PreferRotation" /> Prioritize role rotation over balancing workload</label>
+                    <small class="muted">Both choices preserve existing assignments where possible and enforce daily workload limits.</small>
+                    <label>Corporate leave system · optional HTTPS link<input type="url" @bind="policy.LeaveUrl" placeholder="https://…" /></label>
+                }
+                else if (Draft is Unit unit)
+                {
+                    <label>Unit name<input maxlength="120" @bind="unit.Name" /></label>
+                    <div class="fields">
+                        <label>Minimum working<input type="number" min="0" @bind="unit.MinStaff" /></label>
+                        <label>Minimum on site<input type="number" min="0" @bind="unit.MinOffice" /></label>
+                        <label>Maximum absent<input type="number" min="0" @bind="unit.MaxAway" /></label>
+                        <label>Daily WFH limit<input type="number" min="0" @bind="unit.WfhCap" /></label>
+                    </div>
+                    <label class="actions"><input type="checkbox" style="width:auto" @bind="unit.Active" /> Open this unit for planning</label>
+                    <small class="muted">Keep a new unit closed during setup. Add staff, skills, mandatory roles and limits before activation.</small>
+                }
+                else if (Draft is Person p)
+                {
+                    <div class="fields">
+                        <label>Employee name<input @bind="p.Name" maxlength="120" /></label>
+                        <label>Entra object ID<input @bind="p.Subject" disabled="@(Selection != "")" /></label>
+                        <label>Unit<select @bind="p.UnitId">@foreach (var u in S.Units) { <option value="@u.Id">@u.Name</option> }</select></label>
+                        <label>Access<select @bind="p.Access">@foreach (var access in AccessLevels) { <option value="@access">@access</option> }</select></label>
+                    </div>
+                    <label>Skills · comma separated<input @bind="Skills" placeholder="Inputter, Maker" /></label>
+                    <div class="fields">
+                        <label>Qualified through · optional<input type="date" @bind="p.QualifiedUntil" /></label>
+                        <label>Shift starts<input type="time" @bind="StartTime" /></label>
+                        <label>Shift ends<input type="time" @bind="EndTime" /></label>
+                        <label>Daily workload · minutes<input type="number" min="1" @bind="p.MaxMinutes" /></label>
+                    </div>
+                    <div class="actions" role="group" aria-label="Working days">
+                        @foreach (var d in Days) { <button class="btn @(p.WorkDays.Contains(d) ? "primary" : "")" aria-pressed="@((p.WorkDays.Contains(d)) ? "true" : "false")" @onclick="() => Toggle(p.WorkDays,d)">@DayName(d)</button> }
+                    </div>
+                    <div class="actions">
+                        <label class="actions"><input type="checkbox" style="width:auto" @bind="p.Active" /> Active account</label>
+                        <label class="actions"><input type="checkbox" style="width:auto" @bind="p.WfhEligible" /> WFH eligible</label>
+                    </div>
+                }
+                else if (Draft is Role role)
+                {
+                    <div class="fields">
+                        <label>Role name<input @bind="role.Name" maxlength="120" /></label>
+                        <label>Unit<select @bind="role.UnitId" @bind:after="role.Incompatible.Clear" disabled="@(Selection != "")">
+                            @foreach (var u in S.Units) { <option value="@u.Id">@u.Name</option> }
+                        </select></label>
+                        <label>Required skills · comma separated<input @bind="role.Skill" maxlength="120" /></label>
+                        <label>People needed<input type="number" min="1" @bind="role.Count" /></label>
+                        <label>Start<input type="time" @bind="StartTime" /></label>
+                        <label>End<input type="time" @bind="EndTime" /></label>
+                    </div>
+                    <label class="actions"><input type="checkbox" style="width:auto" @bind="role.OnSite" /> Must be on site</label>
+                    <label>One-off date · leave blank to repeat<input type="date" min="@Iso(S.Today)" @bind="role.Date" /></label>
+                    @if (role.Date == null)
+                    {
+                        <div class="actions" role="group" aria-label="Role weekdays">
+                            @foreach (var d in Days) { <button class="btn @(role.Days.Contains(d) ? "primary" : "")" aria-pressed="@((role.Days.Contains(d)) ? "true" : "false")" @onclick="() => Toggle(role.Days,d)">@DayName(d)</button> }
+                        </div>
+                    }
+                    <b>Incompatible on the same day</b>
+                    <div class="actions">
+                        @foreach (var other in S.Roles.Where(x => x.Id != role.Id && x.UnitId == role.UnitId))
+                        {
+                            <button class="btn @(role.Incompatible.Contains(other.Id) ? "primary" : "")" aria-pressed="@((role.Incompatible.Contains(other.Id)) ? "true" : "false")" @onclick="() => Toggle(role.Incompatible,other.Id)">@other.Name</button>
+                        }
+                    </div>
+                    <small class="muted">A restriction on either role blocks the pairing. Simultaneous assignments are always prohibited.</small>
+                }
+                else if (Draft is DayRule rule)
+                {
+                    <div class="fields">
+                        <label>Event name<input @bind="rule.Name" maxlength="120" /></label>
+                        <label>Date<input type="date" min="@Iso(S.Today)" @bind="rule.Date" disabled="@(Selection != "")" /></label>
+                        <label>Scope<select @bind="rule.UnitId" disabled="@(Selection != "")">
+                            <option value="">Department</option>
+                            @foreach (var u in S.Units) { <option value="@u.Id">@u.Name</option> }
+                        </select></label>
+                        <label>Operation<select @bind="DayMode">
+                            <option value="closed">Holiday or closure</option>
+                            <option value="open">Exceptional opening</option>
+                            <option value="normal">Usual work pattern</option>
+                        </select></label>
+                    </div>
+                    @if (!rule.Closed)
+                    {
+                        <small>Leave optional limits empty to use the unit defaults.</small>
+                        <div class="fields">
+                            <label>Minimum working<input type="number" min="0" @bind="rule.MinStaff" /></label>
+                            <label>Minimum on site<input type="number" min="0" @bind="rule.MinOffice" /></label>
+                            <label>Maximum absent<input type="number" min="0" @bind="rule.MaxAway" /></label>
+                            <label>WFH limit per unit<input type="number" min="0" @bind="rule.WfhCap" /></label>
+                        </div>
+                    }
+                    @if (Selection != "") { <label class="actions"><input type="checkbox" style="width:auto" @bind="remove" /> Remove this exception</label> }
+                    <small class="muted">A dated unit rule takes precedence over a department rule. Only department closures move competitive release dates.</small>
+                }
+                else if (Draft is LeaveAccount a)
+                {
+                    <div class="fields">
+                        <label>Employee<select @bind="a.PersonId" disabled="@(Selection != "")">
+                            @foreach (var person in S.People) { <option value="@person.Id">@person.Name</option> }
+                        </select></label>
+                        <label>Leave type<input maxlength="80" @bind="a.LeaveType" disabled="@(Selection != "")" /></label>
+                        <label>Year<input type="number" min="1900" @bind="a.Year" disabled="@(Selection != "")" /></label>
+                        <label>Source date<input type="date" max="@Iso(S.Today)" @bind="a.AsOf" /></label>
+                        <label>Gross allocation · days<input type="number" min="0" step=".01" @bind="a.Days" /></label>
+                    </div>
+                    <small class="muted">Use the authorized amount before local reservations. If the corporate balance already deducts planned leave, add those matched days back once. Use the source reference as your change reason.</small>
+                    @if (Selection != "")
+                    {
+                        var saved = S.Accounts.Single(x => x.Id == a.Id);
+                        var available = Bookings.Available(S, a.PersonId, a.LeaveType, a.Year);
+                        <p>@saved.Days.ToString("0.##") allocated · @((saved.Days - available).ToString("0.##")) reserved or used · @available.ToString("0.##") currently free</p>
+                    }
+                }
+            </section>
+            <section class="panel stack">
+                <h2>Review before activation</h2>
+                <p class="muted">Changes apply immediately to future decisions. Existing reservations and published duties are checked before saving.</p>
+                <label>Change reason · keep private information out of the audit log
+                    <input maxlength="300" @bind="reason" placeholder="Reason or source reference" />
+                </label>
+                @if (Current) { <p role="status">@impact</p> }
+                @if (issue != "") { <p class="alert error" role="alert">@issue</p> }
+                <div class="actions">
+                    <button class="btn" @onclick="Simulate">Simulate impact</button>
+                    <button class="btn primary" disabled="@(!Current)" @onclick="Apply">@(remove ? "Remove exception" : "Apply change")</button>
+                    <button class="btn" @onclick="ResetForm">Discard changes</button>
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private static readonly string[] Sections = ["Planning rules","Units","People","Roles","Working calendar","Leave accounts","Audit history"];
+    private static readonly string[] AccessLevels = ["Employee","Supervisor","Manager","Administrator"];
+    private static readonly string[] Zones = TimeZoneInfo.GetSystemTimeZones().Select(z => z.Id).Append("UTC").Distinct().Order().ToArray();
+    private static readonly int[] Days = [1,2,3,4,5,6,0];
+    private static string DayName(int day) => CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName((DayOfWeek)day);
+    private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static void Toggle<T>(List<T> list, T item) { if (!list.Remove(item)) list.Add(item); }
+
+    private string area = "Planning rules", reason = "", issue = "", impact = "", search = "", checkedInput = "";
+    private bool remove;
+    private int version, sourceVersion;
+    private Entity? editing;
+    private Entity Draft => editing ??= Load(S.Policy);
+    private string Selection => Rows.Any(row => row.Id == Draft.Id) ? Draft.Id : "";
+    private string Singular => area switch { "Units" => "unit", "People" => "employee", "Roles" => "role",
+        "Working calendar" => "calendar exception", _ => "leave account" };
+    private IEnumerable<Entity> Rows => area switch
+    {
+        "Units" => S.Units, "People" => S.People, "Roles" => S.Roles.OrderBy(r => r.Name),
+        "Working calendar" => S.Rules.Where(x => x.Date >= S.Today).OrderBy(x => x.Date),
+        "Leave accounts" => S.Accounts.OrderBy(a => S.Person(a.PersonId).Name).ThenBy(a => a.Year),
+        _ => []
+    };
+    private string Label(Entity entity) => entity switch
+    {
+        Unit u => u.Name + (u.Active ? "" : " · Setup"),
+        Person p => $"{p.Name} · {S.Unit(p.UnitId).Name} · {p.Access}" + (p.Active ? "" : " · Inactive"),
+        Role r => $"{r.Name} · {S.Unit(r.UnitId).Name} · {Scheduling.Time(r.Start)}",
+        DayRule d => $"{d.Date:d MMM yyyy} · {d.Name} · {(d.UnitId == "" ? "Department" : S.Unit(d.UnitId).Name)}",
+        LeaveAccount a => $"{S.Person(a.PersonId).Name} · {a.LeaveType} · {a.Year}",
+        _ => area
+    };
+    private IEnumerable<AuditEntry> History => S.History.Where(h => (version == 0 || h.Version == version) &&
+        (h.Action.Contains(search, StringComparison.OrdinalIgnoreCase) || h.Detail.Contains(search, StringComparison.OrdinalIgnoreCase)));
+    private string Skills
+    {
+        get => string.Join(", ", ((Person)Draft).Skills);
+        set => ((Person)Draft).Skills = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    }
+    private string DayMode
+    {
+        get => ((DayRule)Draft).Closed ? "closed" : ((DayRule)Draft).Open ? "open" : "normal";
+        set { ((DayRule)Draft).Closed = value == "closed"; ((DayRule)Draft).Open = value == "open"; }
+    }
+    private TimeOnly StartTime
+    {
+        get => TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(Draft is Person p ? p.Start : ((Role)Draft).Start));
+        set { if (Draft is Person p) p.Start = value.Hour * 60 + value.Minute; else ((Role)Draft).Start = value.Hour * 60 + value.Minute; }
+    }
+    private TimeOnly EndTime
+    {
+        get => TimeOnly.FromTimeSpan(TimeSpan.FromMinutes((Draft is Person p ? p.End : ((Role)Draft).End) % 1440));
+        set { var minutes = value == TimeOnly.MinValue ? 1440 : value.Hour * 60 + value.Minute;
+              if (Draft is Person p) p.End = minutes; else ((Role)Draft).End = minutes; }
+    }
+
+    private Entity Load(Entity original)
+    {
+        sourceVersion = S.Policy.Version;
+        checkedInput = reason = issue = impact = "";
+        remove = false;
+        return Administration.Copy(original);
+    }
+    private void Switch(string name)
+    {
+        area = name;
+        if (area == "Planning rules") editing = Load(S.Policy);
+        else if (Rows.FirstOrDefault() is { } first) editing = Load(first);
+        else if (area != "Audit history") New();
+        Error = Message = "";
+    }
+    private void Select(ChangeEventArgs e)
+    {
+        if (Rows.FirstOrDefault(row => row.Id == e.Value?.ToString()) is { } item) editing = Load(item);
+        else New();
+    }
+    private void New() => editing = Load(area switch
+    {
+        "Units" => new Unit { Active = false },
+        "People" => new Person { UnitId = S.Units.First().Id },
+        "Roles" => new Role { UnitId = S.Units.First().Id },
+        "Working calendar" => new DayRule { Date = S.Today, Closed = true },
+        _ => new LeaveAccount { Year = S.Today.Year, AsOf = S.Today, PersonId = S.People.First().Id }
+    });
+    private void ResetForm()
+    {
+        if (area == "Planning rules") editing = Load(S.Policy);
+        else if (Rows.FirstOrDefault(x => x.Id == Draft.Id) is { } item) editing = Load(item);
+        else New();
+    }
+
+    private string InputKey => JsonSerializer.Serialize(Draft, Draft.GetType()) + remove + "/" + S.Revision;
+    private bool Current => checkedInput != "" && checkedInput == InputKey && sourceVersion == S.Policy.Version;
+    private void Simulate()
+    {
+        issue = checkedInput = Error = Message = "";
+        try
+        {
+            if (sourceVersion != S.Policy.Version) throw new RuleException("The policy changed. Discard and reopen this form.");
+            impact = Administration.Simulate(S, Draft, remove);
+            checkedInput = InputKey;
+        }
+        catch (RuleException ex) { issue = ex.Message; }
+    }
+    private async Task Apply()
+    {
+        if (!Current) return;
+        var change = Administration.Copy(Draft);
+        var deleting = remove;
+        var reference = reason;
+        var expected = sourceVersion;
+        if (await Save(s => Administration.Apply(s, change, reference, expected, deleting), "Configuration saved. The audit log includes the change."))
+            ResetForm();
+    }
+}

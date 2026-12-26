@@ -1,0 +1,130 @@
+@page "/"
+@inherits PlannerPage
+<PageTitle>My week · Workforce</PageTitle>
+@{
+    var start=Start;
+    var week=Enumerable.Range(0,7).Select(i=>start.AddDays(i)).ToArray();
+    var dates=week.Where(d=>S.Open(Me.UnitId,d)||S.Status(Me,d)!="Off").ToList();
+    var requests=S.Requests.Where(r=>r.PersonId==Me.Id).ToList();
+    var pending=requests.Where(Bookings.Waiting).ToList();
+    var wfh=requests.FirstOrDefault(r=>r.Kind=="WFH" && r.Holds && week.Contains(r.Start));
+    var balanceYear=week.Contains(S.Today)?S.Today.Year:start.Year;
+    var balances=S.Accounts.Where(a=>a.PersonId==Me.Id && a.Year==balanceYear).OrderBy(a=>a.LeaveType).ToList();
+    var tasks=S.Tasks.Where(t=>t.People.Contains(Me.Id) && t.Status=="Confirmed" && week.Contains(t.Date)).OrderBy(t=>t.Date).ThenBy(t=>t.Start).ToList();
+    var reviews=S.Requests.Count(r=>Bookings.CanReview(S,r));
+}
+<div class="page-head home-heading">
+    <div>
+        <div class="eyebrow">@S.Unit(Me.UnitId).Name · @Me.Access</div>
+        <h1>My week</h1>
+        <p class="muted">@Me.Name · @start.ToString("d MMM") – @week[^1].ToString("d MMM yyyy")</p>
+    </div>
+    <div class="actions">
+        @if(Me.Admin){<a href="/settings" class="btn primary"><Icon Name="settings-2" /> Manage settings</a>}
+        else
+        {
+            <a class="btn" href="/plan?kind=wfh"><Icon Name="house" /> Book WFH</a>
+            <a class="btn primary" href="/plan"><Icon Name="calendar-plus" /> Plan leave</a>
+        }
+    </div>
+</div>
+@if(Me.Admin)
+{
+    <div class="panel stack"><h2>Department setup</h2><p>Review access rights, staffing limits, calendars and operational roles before opening a unit for bookings.</p>
+    <div class="actions">@foreach(var u in S.Units){<span class="tag @(u.Active?"good":"warn")">@u.Name · @(u.Active?"Active":"Setup")</span>}</div></div>
+}
+else
+{
+    @if(Me.CanManage(Me.UnitId))
+    {
+        <div class="manager-line"><div class="actions"><Icon Name="clipboard-check" /> <strong>@reviews awaiting review</strong> <a href="/requests?tab=review">Review requests</a></div>
+        <a href="/outlook">Check staffing and risks <Icon Name="arrow-right" /></a></div>
+    }
+    <div class="metrics">
+        <section class="balance">
+            <div class="metric-name"><Icon Name="calendar-check" /> Planning balance</div>
+            @if(balances.Count==0){<h2>Unavailable</h2><small>Ask your administrator to add a balance.</small>}
+            else
+            {
+                @foreach(var a in balances)
+                {
+                    <div class="amount">@Bookings.Available(S,Me.Id,a.LeaveType,a.Year).ToString("0.##") <span>days available</span></div>
+                    <small>@a.LeaveType · @a.Year</small>
+                }
+            }
+        </section>
+        <section>
+            <div class="metric-name"><Icon Name="house" /> Work from home</div>
+            <div class="amount">@(wfh==null?"0":"1") <span>of 1 booked</span></div>
+            @if(wfh!=null){<a href="/requests">@wfh.Start.ToString("dddd, d MMMM")</a>}
+            else if(Me.WfhEligible){<a href="/plan?kind=wfh">Check dates <Icon Name="arrow-up-right" Size="15" /></a>}
+            else{<small>Remote work unavailable</small>}
+        </section>
+        <section>
+            <div class="metric-name"><Icon Name="list-ordered" /> Waiting queue</div>
+            <div class="amount">@pending.Count <span>@(pending.Count==1?"request":"requests")</span></div>
+            @if(pending.Count>0){<a href="/requests">View position and timing <Icon Name="arrow-up-right" Size="15" /></a>}
+            else{<small>No dates on hold in the queue</small>}
+        </section>
+    </div>
+    <div class="home-main">
+        <section class="panel schedule">
+            <div class="section-title">
+                <h2>My schedule</h2>
+                <div class="actions compact">
+                    <button class="btn square" aria-label="Previous week" @onclick="()=>selected=Start.AddDays(-7)"><Icon Name="chevron-left" /></button>
+                    <button class="btn" @onclick="()=>selected=State.Monday(S.Today)">Today</button>
+                    <button class="btn square" aria-label="Next week" @onclick="()=>selected=Start.AddDays(7)"><Icon Name="chevron-right" /></button>
+                </div>
+            </div>
+            @foreach(var day in dates)
+            {
+                var status=S.Status(Me,day);
+                var roles=S.Duties.Where(d=>d.Status=="Published" && d.PersonId==Me.Id && d.Date==day).Select(d=>S.Roles.First(r=>r.Id==d.RoleId)).OrderBy(r=>r.Start).ToList();
+                var mine=tasks.Where(t=>t.Date==day).ToList();
+                <a class="schedule-row @(day==S.Today?"today":"")" href="@($"/calendar?date={day:yyyy-MM-dd}&view=week")">
+                    <div class="daybox"><span>@day.ToString("ddd")</span><b>@day.Day</b></div>
+                    <div class="what">
+                        @if(status is "Away" or "Off"){<strong>@(status=="Away"?"Planned leave":"Off duty")</strong>}
+                        else if(roles.Count==0 && mine.Count==0){<strong>Regular shift</strong><small>@Scheduling.Time(Me.Start) – @Scheduling.Time(Me.End)</small>}
+                        else
+                        {
+                            @foreach(var role in roles){<strong>@role.Name</strong><small>@Scheduling.Time(role.Start) – @Scheduling.Time(role.End)</small>}
+                            @foreach(var task in mine){<strong>@task.Name</strong><small>@Scheduling.Time(task.Start) – @Scheduling.Time(task.End)</small>}
+                        }
+                    </div>
+                    <span class="tag location @status"><Icon Name="@(status switch{"WFH"=>"house","Away"=>"calendar-minus","Off"=>"moon",_=>"building-2"})" Size="16" />@status</span>
+                </a>
+            }
+            @if(dates.Count==0){<p class="empty">No scheduled shifts this week.</p>}
+            <a class="open-calendar" href="@($"/calendar?date={start:yyyy-MM-dd}")">Open workforce calendar <Icon Name="arrow-right" Size="16"/></a>
+        </section>
+        <div class="stack">
+            <section class="panel">
+                <div class="section-title"><h2>Assigned tasks</h2><span class="tag">@tasks.Count</span></div>
+                @if(tasks.Count==0){<p class="empty">No confirmed tasks for this week.</p>}
+                @foreach(var task in tasks)
+                {
+                    <div class="info-row"><Icon Name="clipboard-list" /><div><strong>@task.Name</strong><small>@task.Date.ToString("ddd d MMM") · @Scheduling.Time(task.Start) – @Scheduling.Time(task.End)</small></div></div>
+                }
+            </section>
+            <section class="panel">
+                <div class="section-title"><h2>Updates</h2><a href="/requests?tab=inbox">View all</a></div>
+                @foreach(var notice in S.Notices.Take(3))
+                {
+                    <div class="info-row"><Icon Name="bell" /><div>@notice.Text<small>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(notice.At,DateTimeKind.Utc),TimeZoneInfo.FindSystemTimeZoneById(S.Policy.Zone)).ToString("d MMM · HH:mm")</small></div></div>
+                }
+                @if(S.Notices.Count==0){<p class="empty">You’re up to date.</p>}
+            </section>
+            <aside class="guide">
+                <Icon Name="info" Size="20"/><div><strong>Planning leave?</strong>
+                <p>Reserve your dates here. Apply and check formal approval in the corporate leave system.</p>
+                @if(!string.IsNullOrEmpty(S.Policy.LeaveUrl)){<a href="@S.Policy.LeaveUrl" target="_blank" rel="noopener noreferrer">Open leave system <Icon Name="external-link" Size="14" /></a>}</div>
+            </aside>
+        </div>
+    </div>
+}
+@code{
+    private DateOnly? selected;
+    private DateOnly Start => selected ?? State.Monday(S.Today).AddDays(S.Today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday?7:0);
+}
