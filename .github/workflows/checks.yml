@@ -1,0 +1,49 @@
+name: Workforce checks
+on:
+  push:
+    branches: [main, 'wfh/13-readiness']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Compile
+        run: dotnet build Wfh.slnx --configuration Release
+      - name: Test local provider and solver
+        run: dotnet test Wfh.slnx --configuration Release --no-build
+      - name: Start isolated SQL Server
+        run: |
+          password="Test-$(openssl rand -hex 16)-xA9!"
+          echo "::add-mask::$password"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for attempt in {1..60}; do
+            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$password" -Q "SELECT 1" >/dev/null; then
+              echo "WORKFORCE_TEST_SQL=Server=127.0.0.1,1433;User Id=sa;Password=$password;TrustServerCertificate=True" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: SQL Server concurrency and recovery
+        run: dotnet test Wfh.slnx --configuration Release --no-build --filter 'FullyQualifiedName~StoreTests|FullyQualifiedName~DecisionIntegrationTests'
+      - uses: actions/setup-node@v4
+        if: hashFiles('browser/package-lock.json') != ''
+        with:
+          node-version: 24
+      - name: Browser journeys against SQL Server
+        if: hashFiles('browser/package-lock.json') != ''
+        working-directory: browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          export ConnectionStrings__Workforce="$WORKFORCE_TEST_SQL;Initial Catalog=WorkforceBrowser"
+          npm test

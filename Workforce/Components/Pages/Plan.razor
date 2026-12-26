@@ -1,0 +1,245 @@
+@page "/plan"
+@inherits PlannerPage
+<PageTitle>Plan time · Workforce</PageTitle>
+
+<div class="page-head">
+    <div>
+        <div class="eyebrow">My schedule</div>
+        <h1>@(Edit == null ? "Plan time" : "Change booking")</h1>
+        <p class="muted">@Me.Name · @S.Unit(Me.UnitId).Name · @S.Policy.Zone</p>
+    </div>
+    <a class="btn" href="/requests"><Icon Name="inbox" /> My requests</a>
+</div>
+<Feedback Error="@Error" Message="@Message" />
+@if (Receipt != null)
+{
+    <section class="panel stack" role="status">
+        <div class="actions"><span class="tag blue">#@Receipt.Sequence</span><b>@Receipt.Status</b></div>
+        <h2>@(Receipt.Kind == "WFH" ? "Work from home" : "Leave plan") · @Period(Receipt.Start, Receipt.End)</h2>
+        <p>@Receipt.Resolution</p>
+        @if (Bookings.Waiting(Receipt))
+        {
+            <p>No new dates are held. Check My requests for progress.</p>
+        }
+        @if (Receipt.Kind == "Leave" && CorporateUrl != null)
+        {
+            <a href="@CorporateUrl" target="_blank" rel="noopener noreferrer">Open the corporate leave system ↗</a>
+        }
+        <div class="actions">
+            <a class="btn primary" href="/requests">View my requests</a>
+            <a class="btn" href="/calendar?date=@Iso(Receipt.Start)">Open calendar</a>
+        </div>
+    </section>
+}
+else if (Edit != null && (Original == null || !Bookings.Editable(S, Original)))
+{
+    <section class="panel">This booking is no longer available to change. <a href="/requests">Return to your requests</a>.</section>
+}
+else
+{
+    var input = Input;
+    var check = Bookings.Preview(S, input);
+    var dates = Bookings.Workdays(S, input);
+    var team = S.Unit(Me.UnitId);
+    var competitive = Wfh && Bookings.Competitive(From) && From >= S.Today;
+    <div class="cols">
+        <section class="panel stack">
+            @if (Original == null)
+            {
+                <div class="actions" role="group" aria-label="Plan type">
+                    <button class="btn @(!Wfh ? "primary" : "")" aria-pressed="@(((!Wfh)) ? "true" : "false")" @onclick="() => SelectKind(false)"><Icon Name="calendar-days" /> Plan leave</button>
+                    <button class="btn @(Wfh ? "primary" : "")" aria-pressed="@((Wfh) ? "true" : "false")" @onclick="() => SelectKind(true)"><Icon Name="house" /> Work from home</button>
+                </div>
+            }
+            else
+            {
+                <h2>@Original.Kind · @Period(Original.Start, Original.End)</h2>
+                <p class="muted">The original dates stay reserved until the new plan is accepted.</p>
+            }
+            @if (!Wfh)
+            {
+                <label>Leave type · private
+                    <select @bind="Type" @bind:after="ResetChecks">
+                        @foreach (var type in Types) { <option value="@type">@type</option> }
+                    </select>
+                </label>
+                @if (Types.Length == 0) { <p role="alert">No leave account is available. Contact the administrator.</p> }
+            }
+            <div class="fields">
+                <label>@(Wfh ? "WFH date" : "From")
+                    <input type="date" min="@Iso(S.Today)" @bind="From" @bind:after="ResetChecks" />
+                </label>
+                @if (!Wfh)
+                {
+                    <label>To<input type="date" min="@Iso(From)" @bind="To" @bind:after="ResetChecks" /></label>
+                }
+            </div>
+            @if (Wfh && From == S.Today && S.Now.TimeOfDay.TotalMinutes >= Me.Start && S.Now.TimeOfDay.TotalMinutes < Me.End)
+            {
+                <label class="actions"><input type="checkbox" style="width:auto" @bind="late" @bind:after="ResetChecks" /> Request a late WFH exception</label>
+                @if (late)
+                {
+                    <label>Operational reason · required for supervisor review
+                        <input type="text" maxlength="350" @bind="reason" @bind:after="ResetChecks" />
+                    </label>
+                    <small>Leave out personal details. All coverage and eligibility checks still apply.</small>
+                }
+            }
+            @if (!Wfh)
+            {
+                <p>@(S.Policy.LeaveReview ? "An operational review is required. A new plan reserves capacity while it waits." : "Save safe dates immediately. No local approval is required.")
+                    Apply and check formal approval in the corporate leave system.</p>
+                @if (CorporateUrl != null)
+                {
+                    <a href="@CorporateUrl" target="_blank" rel="noopener noreferrer">Open the corporate leave system ↗</a>
+                }
+            }
+            @if (check.CanWait)
+            {
+                <label class="actions">
+                    <input type="checkbox" style="width:auto" @bind="queue" />
+                    Join the queue and automatically reserve all dates if eligible.
+                </label>
+                <small>No new dates or balance held while waiting. You can leave the queue in My requests.</small>
+            }
+            <div class="actions">
+                <button class="btn primary" @onclick="Submit" disabled="@(!check.Allowed && !check.Incomplete && !(check.CanWait && queue) || busy)">
+                    <Icon Name="check" />
+                    @(check.CanWait ? "Join queue" : check.Incomplete ? "Submit for recheck" : input.Exception || !Wfh && S.Policy.LeaveReview ? "Request review" : Original != null ? "Save change" : Wfh ? "Book WFH" : "Save plan")
+                </button>
+                <a class="btn" href="/requests">Cancel</a>
+            </div>
+        </section>
+
+        <div class="stack">
+            <section class="panel stack" aria-live="polite">
+                <div class="page-head">
+                    <h2>Availability</h2><span class="tag @(check.Allowed ? "good" : "warn")">@(check.Allowed ? "Available" : check.CanWait ? "Queue available" : "Check details")</span>
+                </div>
+                <div>@check.Message</div>
+                @if (Wfh)
+                {
+                    var used = S.Requests.FirstOrDefault(r => r.PersonId == Me.Id && r.Holds && r.Kind == "WFH" && State.Monday(r.Start) == State.Monday(From));
+                    var remote = S.Requests.Where(r => r.Kind == "WFH" && r.Holds && r.Start == From).ToList();
+                    <div class="actions">
+                        <span class="tag blue">@(used == null ? "0 of 1" : "1 of 1") booked this week</span>
+                        <span class="tag">@remote.Count(r => S.Person(r.PersonId).UnitId == Me.UnitId) / @(S.Rule(team.Id, From)?.WfhCap ?? team.WfhCap) in unit</span>
+                        <span class="tag">@remote.Count / @S.Policy.DailyCap in department</span>
+                    </div>
+                    @if (used != null && used.Id != Edit && Bookings.Editable(S, used))
+                    {
+                        <a href="/plan?edit=@used.Id">Move the @used.Start.ToString("d MMM") booking</a>
+                    }
+                    @if (competitive)
+                    {
+                        var release = Bookings.Release(S, From);
+                        <b>@(S.Now >= release ? "General access" : "Monday and Friday priority")</b>
+                        <p>Your score is @Bookings.Score(S, Me.Id, From). We count competitive days in the preceding @S.Policy.HistoryWeeks weeks.
+                            A later competitive reservation also raises the minimum score to one.</p>
+                        <small>Zero scores get early access. At @release.ToString("ddd d MMM, HH:mm") the queue locks in lower scores first, then arrival order. Later arrivals follow that queue.</small>
+                    }
+                    else { <small>Ordinary dates go to the first eligible request in receipt order.</small> }
+                }
+                else if (dates.Count > 0)
+                {
+                    <b>@dates.Count working @(dates.Count == 1 ? "day" : "days") · all dates together</b>
+                    @foreach (var period in dates.GroupBy(d => d.Year))
+                    {
+                        var account = S.Accounts.FirstOrDefault(a => a.PersonId == Me.Id && a.Year == period.Key && a.LeaveType == Type);
+                        var available = Bookings.Available(S, Me.Id, Type, period.Key);
+                        var credited = Original?.LeaveType == Type ? Original.Dates.Count(d => d.Year == period.Key) : 0;
+                        @if (account != null)
+                        {
+                            <div>@period.Key · @available.ToString("0.##") days free · @((available + credited - period.Count()).ToString("0.##")) after placement</div>
+                            <small class="muted">Planning allocation as of @account.AsOf.ToString("d MMM yyyy")</small>
+                        }
+                    }
+                    <details><summary>Dates counted</summary>@string.Join(" · ", dates.Select(day => day.ToString("ddd d MMM yyyy")))</details>
+                }
+                <small class="muted">As of @S.Now.ToString("d MMM, HH:mm") · Rechecked on save</small>
+                @if (check.CanWait)
+                {
+                    <button class="btn" @onclick="FindAlternatives">Find available alternatives</button>
+                    @if (alternatives != null)
+                    {
+                        @if (alternatives.Count == 0) { <small>No eligible alternative found in the next 30 days.</small> }
+                        @foreach (var choice in alternatives)
+                        {
+                            <button class="btn" @onclick="() => Choose(choice)">@Period(choice.Start, choice.End)</button>
+                        }
+                    }
+                }
+            </section>
+            <section class="panel stack">
+                <h2>Work in this period</h2>
+                @{
+                    var work = S.Tasks.Where(t => t.UnitId == Me.UnitId && t.Date >= From && t.Date <= input.End &&
+                        t.Status != "Completed").OrderBy(t => t.Date).ThenBy(t => t.Start).ToList();
+                }
+                @if (work.Count == 0) { <div class="muted">No upcoming tasks on these dates.</div> }
+                @foreach (var task in work.Take(5))
+                {
+                    <div>@task.Date.ToString("d MMM") · @Scheduling.Time(task.Start)–@Scheduling.Time(task.End) · @task.Count needed
+                        <span class="tag">@task.Status</span> @(task.People.Contains(Me.Id) ? "Assigned to you" : "")</div>
+                }
+                <a href="/calendar?date=@Iso(From)">Compare team availability</a>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "date")] public string? DateKey { get; set; }
+    [SupplyParameterFromQuery(Name = "kind")] public string? Kind { get; set; }
+    [SupplyParameterFromQuery(Name = "edit")] public string? Edit { get; set; }
+
+    private bool? wfh;
+    private DateOnly? from, to;
+    private bool late, queue, busy;
+    private string reason = "", token = Guid.NewGuid().ToString("N");
+    private string? type, receiptId;
+    private IReadOnlyList<PlanInput>? alternatives;
+    private Request? Original => S.Requests.FirstOrDefault(r => r.Id == Edit && r.PersonId == Me.Id);
+    private Request? Receipt => S.Requests.FirstOrDefault(r => r.Id == receiptId && r.PersonId == Me.Id);
+    private bool Wfh => Original?.Kind == "WFH" || Original == null && (wfh ?? string.Equals(Kind, "wfh", StringComparison.OrdinalIgnoreCase));
+    private string[] Types => S.Accounts.Where(a => a.PersonId == Me.Id).Select(a => a.LeaveType).Distinct().Order().ToArray();
+    private string Type { get => type ?? Original?.LeaveType ?? Types.FirstOrDefault() ?? ""; set => type = value; }
+    private string? CorporateUrl => Uri.TryCreate(S.Policy.LeaveUrl, UriKind.Absolute, out var url) && url.Scheme == "https" ? url.AbsoluteUri : null;
+    private DateOnly From
+    {
+        get => from ?? Original?.Start ?? (DateOnly.TryParse(DateKey, out var d) ? d :
+            Enumerable.Range(1, 30).Select(i => S.Today.AddDays(i)).FirstOrDefault(day => S.Working(Me, day), S.Today));
+        set
+        {
+            var single = To == From;
+            from = value;
+            if (single || To < From) to = value;
+            late = false;
+        }
+    }
+    private DateOnly To { get => to ?? Original?.End ?? From; set => to = value; }
+    private PlanInput Input => new(Wfh, From, Wfh ? From : To, Type, Edit, Wfh && late, late ? reason : "");
+    private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Period(DateOnly start, DateOnly end) => start.ToString("ddd d MMM yyyy") + (start == end ? "" : $" – {end:ddd d MMM yyyy}");
+
+    private void SelectKind(bool value) { wfh = value; late = false; ResetChecks(); }
+    private void ResetChecks() { queue = false; alternatives = null; token = Guid.NewGuid().ToString("N"); }
+    private void FindAlternatives() => alternatives = Bookings.Alternatives(S, Input);
+    private void Choose(PlanInput choice) { From = choice.Start; To = choice.End; ResetChecks(); }
+
+    private async Task Submit()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var input = Input;
+            var receipt = token;
+            var consent = queue;
+            string? id = null;
+            if (await Save(s => id = Bookings.Submit(s, input, consent, receipt).Id, "Request recorded."))
+                receiptId = id;
+        }
+        finally { busy = false; }
+    }
+}

@@ -13,10 +13,20 @@
         <div class="nav-shell">
             <a class="wordmark" href="/"><img src="/mark.svg" width="34" height="34" alt="" />Workforce</a>
             <nav aria-label="Main navigation">
+                <NavLink href="/" Match="NavLinkMatch.All"><Icon Name="layout-dashboard" />My week</NavLink>
                 <NavLink href="/calendar"><Icon Name="calendar-days" />Calendar</NavLink>
+                <NavLink href="/requests"><Icon Name="inbox" />Requests</NavLink>
+                @if(p.CanManage(p.UnitId))
+                {
+                    <NavLink href="/roster"><Icon Name="users-round" />Roster</NavLink>
+                    <NavLink href="/tasks"><Icon Name="list-checks" />Tasks</NavLink>
+                    <NavLink href="/outlook"><Icon Name="chart-no-axes-combined" />Outlook</NavLink>
+                }
+                @if(p.Admin){<NavLink href="/settings"><Icon Name="settings-2" />Settings</NavLink>}
             </nav>
             <div class="nav-right">
-                 <details class="account">
+                <a class="bell" href="/requests?tab=inbox" aria-label="@($"Notifications, {unread} unread")"><Icon Name="bell" Size="21" />@if(unread>0){<i></i>}</a>
+                <details class="account">
                     <summary aria-label="Account and demo profiles"><span class="avatar">@string.Concat(p.Name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(n=>n[0]))</span><Icon Name="chevron-down" Size="15" /></summary>
                     <div class="profile stack">
                         <div><strong>@p.Name</strong><div class="muted">@p.Access · @s.Unit(p.UnitId).Name</div></div>
