@@ -105,6 +105,8 @@ else
                             @foreach (var zone in Zones) { <option value="@zone">@zone</option> }
                         </select></label>
                     </div>
+                    <label class="actions"><input type="checkbox" @bind="policy.PreferRotation" /> Prioritize role rotation over balancing workload</label>
+                    <small class="muted">Both choices preserve existing assignments where possible and enforce daily workload limits.</small>
                     <label>Corporate leave system · optional HTTPS link<input type="url" @bind="policy.LeaveUrl" placeholder="https://…" /></label>
                 }
                 else if (Draft is Unit unit)

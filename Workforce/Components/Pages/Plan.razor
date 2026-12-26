@@ -237,7 +237,7 @@ else
             var receipt = token;
             var consent = queue;
             string? id = null;
-            if (await Save(s => id = Bookings.Submit(s, input, consent, receipt).Id, "Request recorded."))
+            if (await Save(s => id = Bookings.Submit(s, input, consent, receipt).Id, "Request recorded.",recheckBooking:true))
                 receiptId = id;
         }
         finally { busy = false; }

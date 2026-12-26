@@ -101,6 +101,15 @@ public class AdministrationTests
     }
 
     [Fact]
+    public void EmptySkillTokensCannotMakeEveryoneQualifiedForAMandatoryRole()
+    {
+        var s = Fixture();
+        var candidate = new Role { UnitId = "clearing", Name = "Sign-off", Skill = " , , " };
+        Assert.Throws<RuleException>(() => Apply(s, candidate));
+        Assert.DoesNotContain(s.Roles, r => r.Id == candidate.Id);
+    }
+
+    [Fact]
     public void UnsafeRestrictionsAndIdentityReassignmentAreBlocked()
     {
         var s = Fixture();

@@ -8,6 +8,7 @@ public abstract class Entity
 }
 public class Policy : Entity
 {
+    public bool IsDemo { get; set; }
     public long Revision { get; set; }
     public int Version { get; set; } = 1;
     public long NextSequence { get; set; }
@@ -21,6 +22,7 @@ public class Policy : Entity
     public bool PublicationReview { get; set; }
     public int ReviewHours { get; set; } = 48;
     public string LeaveUrl { get; set; } = "";
+    public bool PreferRotation { get; set; }
     public int RotationWeeks { get; set; } = 8;
 }
 public class Unit : Entity

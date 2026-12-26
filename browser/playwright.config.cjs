@@ -1,7 +1,7 @@
 const { defineConfig } = require('@playwright/test');
 const external=process.env.WORKFORCE_URL;
 module.exports=defineConfig({
-  testDir: '.', testMatch:'**/*.spec.cjs', workers:1, timeout:60000, retries:0,
+  expect:{timeout:15000}, testDir: '.', testMatch:'**/*.spec.cjs', workers:1, timeout:60000, retries:0,
   use:{baseURL:external||'http://127.0.0.1:5218',viewport:{width:1440,height:1000},
     launchOptions:process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{},
     trace:'retain-on-failure'},

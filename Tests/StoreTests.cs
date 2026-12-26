@@ -81,4 +81,76 @@ public class StoreTests : IAsyncLifetime
         await using var db=await factory.CreateDbContextAsync();
         Assert.False(await db.Notices.AnyAsync(n=>n.Text=="Do not send"));
     }
+
+    [Fact]
+    public async Task FreshCorporateDatabaseRequiresAnExplicitAdministratorAndHasNoExampleEntitlements()
+    {
+        await using var db=await factory.CreateDbContextAsync();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.EnsureCreatedAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Seed.Initialize(db,false,new ConfigurationBuilder().Build()));
+        var subject=Guid.NewGuid().ToString();
+        var config=new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string,string?>{{"Workforce:FirstAdmin",subject}}).Build();
+        await Seed.Initialize(db,false,config);
+        await Seed.Initialize(db,false,config);
+        var admin=Assert.Single(await db.People.ToListAsync());
+        Assert.True(admin.Admin);
+        Assert.Equal(subject,admin.Subject);
+        var policy=await db.Policies.SingleAsync();
+        Assert.False(policy.IsDemo || policy.LeaveReview);
+        Assert.Empty(await db.Accounts.ToListAsync());
+        Assert.Empty(await db.Requests.ToListAsync());
+        Assert.All(await db.Units.ToListAsync(),unit=>Assert.False(unit.Active));
+    }
+
+    [Fact]
+    public async Task DemoCannotImpersonateCorporateUsersOrViceVersa()
+    {
+        await using var db=await factory.CreateDbContextAsync();
+        var config=new ConfigurationBuilder().Build();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Seed.Initialize(db,false,config));
+        var policy=await db.Policies.SingleAsync();
+        policy.IsDemo=false;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Seed.Initialize(db,true,config));
+    }
+
+    [Fact]
+    public async Task PilotFreezeAllowsReadsAndPreventsNewDecisions()
+    {
+        var frozen=new Store(factory,TimeProvider.System,new RunMode(true,true));
+        var user=Identity.DemoUser("maya");
+        var current=await frozen.ReadAsync(user);
+        await Assert.ThrowsAsync<RuleException>(()=>frozen.ExecuteAsync(user,"blocked",s=>s.Audit("Blocked","Denied")));
+        Assert.Equal(current.Revision,(await store.ReadAsync(user)).Revision);
+        await using var db=await factory.CreateDbContextAsync();
+        Assert.Empty(await db.Commands.ToListAsync());
+    }
+
+    [Fact]
+    public async Task BurstOfRequestsCreatesOnePlaceAndOneReservationPerPerson()
+    {
+        var start=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var date=State.Monday((await store.ReadAsync(Identity.DemoUser("maya"))).Today).AddDays(15);
+        var batch=Enumerable.Range(0,12).Select(async i=>{
+            var who=new[]{"noah","kim","ari","sofia"}[i%4];
+            await start.Task;
+            try
+            {
+                await store.ExecuteAsync(Identity.DemoUser(who),"burst"+i,s=>
+                    Bookings.Submit(s,new(true,date,date),true,"burst"+i));
+            }
+            catch(RuleException) { /* Duplicate submissions are refused. */ }
+        }).ToArray();
+        start.SetResult();
+        await Task.WhenAll(batch);
+        var state=await store.ReadAsync(Identity.DemoUser("sofia"));
+        var rows=state.Requests.Where(r=>r.Start==date).ToArray();
+        Assert.Single(rows,r=>r.Holds);
+        Assert.Equal(3,rows.Count(Bookings.Waiting));
+        Assert.Equal(4,rows.Select(r=>r.PersonId).Distinct().Count());
+        await using var db=await factory.CreateDbContextAsync();
+        Assert.Single(await db.Claims.Where(c=>c.Day==date).ToListAsync());
+    }
 }

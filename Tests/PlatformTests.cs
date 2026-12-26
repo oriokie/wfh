@@ -7,6 +7,7 @@ public class PlatformTests
     [Fact]
     public void NativeSolverCanAssignOneQualifiedPerson()
     {
+        Scheduling.VerifyRuntime();
         var model = new CpModel();
         var seat = model.NewBoolVar("position");
         model.Add(seat == 1);

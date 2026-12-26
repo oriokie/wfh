@@ -223,6 +223,59 @@ public class BookingTests
     }
 
     [Fact]
+    public void AQueuedSwapFreesTheOldDayForTheEarliestEligibleWaiter()
+    {
+        var s = Fixture();
+        s.Unit("C").WfhCap = 1;
+        var original = Bookings.Submit(s, Wfh(Tuesday));
+        var wednesday = Tuesday.AddDays(1);
+        s.Me = s.Person("C6");
+        var other = Bookings.Submit(s, Wfh(wednesday));
+        s.Me = s.Person("C7");
+        var earlier = Bookings.Submit(s, Wfh(Tuesday), true);
+        s.Me = s.Person("C5");
+        var change = Bookings.Submit(s, Wfh(wednesday) with { ReplacesId = original.Id }, true);
+        s.Me = s.Person("C8");
+        var later = Bookings.Submit(s, Wfh(Tuesday), true);
+        s.Me = s.Person("C6");
+        Bookings.Cancel(s, other.Id);
+        Assert.True(change.Holds);
+        Assert.True(earlier.Holds);
+        Assert.False(later.Holds);
+    }
+
+    [Fact]
+    public void LeadingOffDaysDoNotExpireAQueuedRangeBeforeItsFirstShift()
+    {
+        var s = Fixture();
+        s.Unit("C").MaxAway = 1;
+        var first = Bookings.Submit(s, Leave(Monday));
+        s.Me = s.Person("C6");
+        var waiting = Bookings.Submit(s, Leave(Monday.AddDays(-2), 3), true);
+        s.Now = new(2030, 3, 4, 8, 0, 0);
+        s.Me = s.Person("C5");
+        Bookings.Cancel(s, first.Id);
+        Assert.True(waiting.Holds);
+        Assert.Equal(Monday, Assert.Single(waiting.Dates));
+    }
+
+    [Fact]
+    public void ManagerOnlyExceptionEscalatesOnlyToEligibleManagers()
+    {
+        var s = Fixture();
+        s.Person("C2").Access = "Manager";
+        s.Policy.ManagerExceptions = true;
+        s.Policy.ReviewHours = 1;
+        s.Now = new(2030, 3, 5, 11, 0, 0);
+        var item = Bookings.Submit(s, Wfh(Tuesday) with { Exception = true, Reason = "Late location change" });
+        s.Now = s.Now.AddHours(2);
+        Bookings.Promote(s);
+        Assert.True(item.Escalated);
+        Assert.DoesNotContain(s.Notices, n => n.PersonId == "C1");
+        Assert.Contains(s.Notices, n => n.PersonId == "C2" && n.Text.Contains("Overdue"));
+    }
+
+    [Fact]
     public void OnePassCannotAwardConsecutivePriorityDays()
     {
         var s = Fixture();

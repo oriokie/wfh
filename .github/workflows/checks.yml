@@ -1,7 +1,7 @@
 name: Workforce checks
 on:
   push:
-    branches: [main, 'wfh/09-governance', 'wfh/13-readiness']
+    branches: [main, 'wfh/13-readiness']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -35,6 +35,12 @@ jobs:
           exit 1
       - name: SQL Server concurrency and recovery
         run: dotnet test Wfh.slnx --configuration Release --no-build --filter 'FullyQualifiedName~StoreTests|FullyQualifiedName~DecisionIntegrationTests'
+      - name: Check SQL migration against the model and initialize the browser database
+        run: |
+          dotnet run --project Workforce -c Release --no-build -- --schema > "$RUNNER_TEMP/schema.sql"
+          diff -u --strip-trailing-cr database/001-initial.sql "$RUNNER_TEMP/schema.sql"
+          docker exec sql bash -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE WorkforceBrowser"'
+          docker exec -i sql bash -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -d WorkforceBrowser' < database/001-initial.sql
       - uses: actions/setup-node@v4
         if: hashFiles('browser/package-lock.json') != ''
         with:
@@ -44,6 +50,26 @@ jobs:
         working-directory: browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          if command -v google-chrome >/dev/null; then
+            export CHROME_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
           export ConnectionStrings__Workforce="$WORKFORCE_TEST_SQL;Initial Catalog=WorkforceBrowser"
           npm test
+      - name: Restore an isolated backup and verify reservations and history
+        run: |
+          docker exec -i sql bash -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD"' <<'SQL'
+          BACKUP DATABASE WorkforceBrowser TO DISK='/var/opt/mssql/data/snapshot.bak' WITH COPY_ONLY, CHECKSUM;
+          GO
+          RESTORE DATABASE RestoredPlanner FROM DISK='/var/opt/mssql/data/snapshot.bak'
+            WITH MOVE 'WorkforceBrowser' TO '/var/opt/mssql/data/restored.mdf',
+                 MOVE 'WorkforceBrowser_log' TO '/var/opt/mssql/data/restored.ldf', CHECKSUM;
+          GO
+          DBCC CHECKDB('RestoredPlanner') WITH NO_INFOMSGS;
+          GO
+          IF NOT EXISTS (SELECT 1 FROM RestoredPlanner.dbo.History WHERE [Action]='Export downloaded') THROW 51000,'Export history missing',1;
+          IF NOT EXISTS (SELECT 1 FROM RestoredPlanner.dbo.Claims) THROW 51001,'No reservations',1;
+          IF EXISTS (SELECT * FROM WorkforceBrowser.dbo.Claims EXCEPT SELECT * FROM RestoredPlanner.dbo.Claims) THROW 51002,'Reservation mismatch',1;
+          IF (SELECT COUNT(*) FROM RestoredPlanner.dbo.History) <> (SELECT COUNT(*) FROM WorkforceBrowser.dbo.History) THROW 51003,'Audit mismatch',1;
+          SQL

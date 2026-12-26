@@ -389,7 +389,7 @@
     }
     private static string StatusText(CalendarDay day) => day.Counts.Sum()==0 ? "No match" :
         string.Join(" · ",CalendarFiles.Labels.Select((s,i)=>day.Counts[i]==0 ? "" : $"{day.Counts[i]} {s}").Where(x=>x!=""));
-    private string DayText(CalendarDay d) => $"{d.Date:D}, {StatusText(d)}, {d.Note}, unit margin {Margin(d.Date)}" +
+    private string DayText(CalendarDay d) => $"{d.Date:D}, {StatusText(d)}{(d.Note.Length==0 ? "" : ", "+d.Note)}, unit margin {Margin(d.Date)}" +
         (risks[d.Date].Risk ? ", check staffing" : "");
     private string DayClass(CalendarDay d) => string.Join(" ",d.Date==S.Today ? "today" : "",
         risks[d.Date].Risk ? "warning" : risks[d.Date].Margin==null ? "closed" : "",

@@ -16,7 +16,7 @@ public abstract class PlannerPage : ComponentBase
     protected string Message { get; set; } = "";
     private bool saving;
     protected Task Reload() => Shell.Reload();
-    protected async Task<bool> Save(Action<State> action,string success)
+    protected async Task<bool> Save(Action<State> action,string success,bool recheckBooking=false)
     {
         if(saving)return false;
         saving=true;
@@ -24,8 +24,11 @@ public abstract class PlannerPage : ComponentBase
         try
         {
             var revision=S.Revision;
+            var policy=S.Policy.Version;
             await Database.ExecuteAsync(User,Guid.NewGuid().ToString("N"),s=>{
-                if(s.Revision!=revision)throw new RuleException("The schedule has changed. Review the refreshed details and try again.");
+                // Booking commands validate all live claims and coverage again. Preserve
+                // queue order when a different employee makes an unrelated change.
+                if(s.Revision!=revision && (!recheckBooking || s.Policy.Version!=policy))throw new RuleException("The schedule has changed. Review the refreshed details and try again.");
                 action(s);
             });
             Message=success;

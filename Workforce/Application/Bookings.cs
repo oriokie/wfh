@@ -91,8 +91,11 @@ public static class Bookings
         && !Started(s, r, s.Me)
         && !s.Requests.Any(t => t.ReplacesId == r.Id && (Waiting(t) || Pending(t)));
 
-    public static bool CanReview(State s, Request r) => Pending(r) && s.Me.Id != r.PersonId &&
-        s.Me.CanManage(s.Person(r.PersonId).UnitId) && (!r.Exception || !s.Policy.ManagerExceptions || s.Me.Access=="Manager");
+    private static bool EligibleReviewer(State s, Request item, Person reviewer) =>
+        reviewer.Id != item.PersonId && reviewer.CanManage(s.Person(item.PersonId).UnitId) &&
+        (!item.Exception || !s.Policy.ManagerExceptions || reviewer.Access == "Manager");
+
+    public static bool CanReview(State s, Request r) => Pending(r) && EligibleReviewer(s, r, s.Me);
 
     public static bool NeedsReconciliation(State s, Request r)
     {
@@ -140,7 +143,9 @@ public static class Bookings
         var p = s.Person(r.PersonId);
         if (!p.Active || !s.Unit(p.UnitId).Active) return new(false, "This person or unit is inactive.");
         if (r.End < r.Start) return new(false, "The end must be on or after the start.");
-        if (r.Start < s.Today) return new(false, "Past dates are closed for planning.");
+        // A saved range can begin with a weekend or closure. Its first workday is the deadline.
+        if (r.Start < s.Today && (r.Dates.Count == 0 || r.Dates[0] < s.Today))
+            return new(false, "Past dates are closed for planning.");
         if (r.Kind == "WFH" && r.End != r.Start) return new(false, "Choose one WFH day.");
         if (r.Dates.Count == 0) return new(false, "Select a scheduled working day with an available account.");
         if (!r.Dates.SequenceEqual(Range(r.Start, r.End).Where(d => s.Working(p, d))))
@@ -194,7 +199,7 @@ public static class Bookings
                 if (days < period.Count()) return new(false, $"Only {days:0.##} planning days available in {period.Key}.");
             }
         }
-        if (r.ReviewRequired && !s.People.Any(x => x.Id != p.Id && x.CanManage(p.UnitId) && (!r.Exception || !s.Policy.ManagerExceptions || x.Access=="Manager")))
+        if (r.ReviewRequired && !s.People.Any(x => EligibleReviewer(s, r, x)))
             return new(false, "No independent reviewer is available. Contact your administrator.");
 
         // Validate the complete replacement with its original hold credited once.
@@ -300,7 +305,6 @@ public static class Bookings
     private static void Place(State s, Request item, bool reviewed = false)
     {
         var promoted = item.Status == "Waitlisted";
-        var employee = s.Person(item.PersonId);
         var review = item.ReviewRequired && !reviewed;
         if (item.ReplacesId != "" && !review)
             Close(s, s.Requests.Single(t => t.Id == item.ReplacesId), "Replaced", "Your new dates are reserved.");
@@ -312,8 +316,8 @@ public static class Bookings
         if (review)
         {
             item.ReviewDue = s.Now.AddHours(s.Policy.ReviewHours);
-            foreach (var reviewer in s.People.Where(p => p.Id != employee.Id && p.CanManage(employee.UnitId) && (!item.Exception || !s.Policy.ManagerExceptions || p.Access=="Manager")))
-                s.Notify(reviewer.Id, $"Review needed for {employee.Name} · {Label(item)}.");
+            foreach (var reviewer in s.People.Where(p => EligibleReviewer(s, item, p)))
+                s.Notify(reviewer.Id, $"Review needed for {s.Person(item.PersonId).Name} · {Label(item)}.");
         }
         s.Notify(item.PersonId, $"{(promoted ? "Promoted from queue · " : "")}{Label(item)} · {item.Status}. {item.Resolution}");
         Log(s, item);
@@ -349,7 +353,7 @@ public static class Bookings
         {
             r.Escalated = true;
             var owner = s.Person(r.PersonId);
-            foreach (var manager in s.People.Where(p => p.Id != owner.Id && p.CanManage(owner.UnitId)))
+            foreach (var manager in s.People.Where(p => EligibleReviewer(s, r, p)))
                 s.Notify(manager.Id, $"Overdue review · {owner.Name} · {Label(r)}. Check coverage before deciding.");
             s.Notify(owner.Id, $"{Label(r)} · Review escalated. Your reservation has not changed.");
             s.Audit("Review escalated", r.Id);
@@ -369,14 +373,22 @@ public static class Bookings
         }
 
         var unresolved = new HashSet<DateOnly>();
-        foreach (var item in Ordered(s, s.Requests.Where(Waiting)).ToList())
+        var ordered = Ordered(s, s.Requests.Where(Waiting)).ToList();
+        for (var i = 0; i < ordered.Count; i++)
         {
+            var item = ordered[i];
             if (!Waiting(item) || item.Dates.Any(unresolved.Contains)) continue;
             // A winner earlier in this pass can consume a later week's priority.
             if (item.ReleaseAt > s.Now && item.FrozenScore == null)
                 item.PriorityScore = Rank(s, item.PersonId, item.Start, item.HistoryWeeks, except: item.ReplacesId);
             var result = Check(s, item);
-            if (result.Allowed) Place(s, item);
+            if (result.Allowed)
+            {
+                Place(s, item);
+                // A successful swap can free a place an earlier waiter was just denied.
+                // Revisit the head before offering it to anyone else. The winner has left the queue.
+                if (item.ReplacesId != "" && item.Holds) i = -1;
+            }
             else if (result.Incomplete)
             {
                 unresolved.UnionWith(item.Dates);

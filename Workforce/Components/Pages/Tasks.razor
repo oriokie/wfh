@@ -29,7 +29,11 @@ else
             {
                 <span class="tag @(status == "Confirmed" ? "blue" : status == "Completed" ? "good" : "")">@board.Count(t => t.Status == status) @status.ToLowerInvariant()</span>
             }
-            <span class="muted">@board.Where(t => t.Status != "Completed").Sum(Work) person-minutes planned</span>
+            @if (board.Any(t => t.Status == "Interrupted"))
+            {
+                <span class="tag warn">@board.Count(t => t.Status == "Interrupted") interrupted</span>
+            }
+            <span class="muted">@board.Where(t => t.Status is "Draft" or "Confirmed").Sum(Work) person-minutes planned</span>
             </div>
         </section>
         @if (form is { } item)
@@ -49,7 +53,7 @@ else
                     <datalist id="available-skills">@foreach (var skill in S.People.Where(p => p.UnitId == Team).SelectMany(p => p.Skills).Distinct()) { <option value="@skill"></option> }</datalist>
                     <label>Prerequisite<select @bind="item.DependencyId">
                         <option value="">None</option>
-                        @foreach (var task in S.Tasks.Where(t => t.UnitId == Team && t.Id != editing).OrderByDescending(t => t.Date))
+                        @foreach (var task in S.Tasks.Where(t => t.UnitId == Team && t.Id != editing && t.Status != "Interrupted").OrderByDescending(t => t.Date))
                         {
                             <option value="@task.Id">@task.Name · @task.Date.ToString("d MMM")</option>
                         }
@@ -136,6 +140,10 @@ else
                             <button class="btn" @onclick="() => BeginReturn(t.Id)">Return to draft</button>
                         }
                     }
+                }
+                else if (t.Status == "Interrupted")
+                {
+                    <span class="muted">@t.ActualMinutes elapsed person-minutes before release. No further time reserved.</span>
                 }
                 else { <span class="muted">@t.ActualMinutes actual person-minutes</span> }
                 </div>

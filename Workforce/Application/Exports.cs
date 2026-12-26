@@ -376,11 +376,9 @@ public sealed class ExportService(IDbContextFactory<WorkforceDb> factory, Store 
                 $"{slug}-{range}."+(query.Ics ? "ics" : "xlsx"));
             job.Owner = s.Me.Id;
             job.Payload = Protector(job,"snapshot").Protect(JsonSerializer.SerializeToUtf8Bytes(package));
+            s.NewExports.Add(job);
             s.Audit("Export requested",$"{job.Id} / {package.Name} / {query.Filter} / revision {s.Revision}");
         });
-        await using var db = await factory.CreateDbContextAsync();
-        db.ExportJobs.Add(job);
-        await db.SaveChangesAsync();
         return job.Id;
     }
 
