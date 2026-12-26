@@ -19,22 +19,7 @@ public sealed class DecisionIntegrationTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         var collection = new ServiceCollection();
-        collection.AddDbContextFactory<WorkforceDb>(options =>
-        {
-            if (Environment.GetEnvironmentVariable("WORKFORCE_TEST_SQL") is { Length: > 0 } sql)
-            {
-                var isolated = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sql) { InitialCatalog = name };
-                options.UseSqlServer(isolated.ConnectionString);
-            }
-            else if (Environment.GetEnvironmentVariable("WORKFORCE_TEST_MARIADB") is { Length: > 0 } maria)
-                options.UseMariaDb(new MySqlConnector.MySqlConnectionStringBuilder(maria) { Database = name }.ConnectionString);
-            else
-            {
-                var path = Path.Combine(Path.GetTempPath(), name + ".db");
-                options.UseSqlite(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                    { DataSource = path, Pooling = false }.ConnectionString);
-            }
-        });
+        collection.AddDbContextFactory<WorkforceDb>(options => TestDatabase.Use(options, name));
         services = collection.BuildServiceProvider();
         factory = services.GetRequiredService<IDbContextFactory<WorkforceDb>>();
         await using var db = await factory.CreateDbContextAsync();

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Title · Workforce</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+    <header class="topbar"><div class="nav-shell"><span class="wordmark"><img src="/mark.svg" width="34" height="34" alt="" />Workforce</span></div></header>
+    <main class="wrap">
+        <section class="panel stack account-panel">
+            <h1>@Title</h1>
+            @if (Error != null) { <p class="alert error" role="alert">@Error</p> }
+            @ChildContent
+        </section>
+    </main>
+</body>
+</html>
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -17,10 +17,12 @@ To run on a Linux host with Docker, nginx and MariaDB, follow the [deployment gu
 | Workforce__Demo | false. Demo profiles require Development and a demo database. Never proxy a demo service. |
 | Workforce__Database | SqlServer (default) or MariaDb, version 10.6 or later |
 | ConnectionStrings__Workforce | Dedicated connection string for that server with an explicit database |
+| Workforce__EmailSignIn | true to allow email and password sign-in. Off by default. Entra settings are then optional. |
+| Workforce__PublicUrl | External HTTPS address, used in links from `--sign-in-link` |
 | Entra__TenantId | Directory GUID |
 | Entra__ClientId | Web app client ID |
 | Entra__ClientSecret | Credential supplied by the secret store |
-| Workforce__FirstAdmin | Entra object ID for the initial administrator, used for an empty database only |
+| Workforce__FirstAdmin | Entra object ID or email address of the initial administrator, used for an empty database only |
 | Workforce__ReadOnly | true to pause new decisions, queue processing and download access. Apply to every instance. |
 
 ## Configure and reconcile

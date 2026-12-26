@@ -15,12 +15,14 @@ public static class Seed
         }
         if(!demo)
         {
-            if(!Guid.TryParse(config["Workforce:FirstAdmin"],out var admin))
-                throw new InvalidOperationException("Set Workforce:FirstAdmin to the initial administrator's Entra object ID.");
+            var first=config["Workforce:FirstAdmin"];
+            var entra=Guid.TryParse(first,out var id);
+            if(!entra && !Administration.ValidEmail(EmailSignIn.Normalize(first)))
+                throw new InvalidOperationException("Set Workforce:FirstAdmin to the initial administrator's Entra object ID or email address.");
             db.Policies.Add(new(){Id="department"});
             db.Units.AddRange(new Unit{Id="clearing",Name="Clearing",WfhCap=3,Active=false},
                 new Unit{Id="items",Name="Item Processing",WfhCap=1,Active=false});
-            db.People.Add(new(){Id="admin",UnitId="clearing",Access="Administrator",Subject=admin.ToString(),Name="Administrator",WorkDays=[],WfhEligible=false});
+            db.People.Add(new(){Id="admin",UnitId="clearing",Access="Administrator",Subject=entra ? id.ToString() : Person.NewLocalSubject(),Email=entra ? null : EmailSignIn.Normalize(first),Name="Administrator",WorkDays=[],WfhEligible=false});
         }
         else
         {

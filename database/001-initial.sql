@@ -129,6 +129,7 @@ CREATE TABLE [People] (
     [Id] nvarchar(64) NOT NULL,
     [Name] nvarchar(max) NOT NULL,
     [Subject] nvarchar(100) NOT NULL,
+    [Email] nvarchar(254) NULL,
     [UnitId] nvarchar(64) NOT NULL,
     [Access] nvarchar(max) NOT NULL,
     [Active] bit NOT NULL,
@@ -195,6 +196,21 @@ CREATE TABLE [Accounts] (
     [AsOf] date NOT NULL,
     CONSTRAINT [PK_Accounts] PRIMARY KEY ([Id]),
     CONSTRAINT [FK_Accounts_People_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [People] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [Logins] (
+    [PersonId] nvarchar(64) NOT NULL,
+    [Email] nvarchar(254) NOT NULL,
+    [PasswordHash] nvarchar(256) NULL,
+    [Stamp] nvarchar(32) NOT NULL,
+    [LinkHash] nvarchar(64) NULL,
+    [LinkExpires] datetime2 NULL,
+    [Failures] int NOT NULL,
+    [LockedUntil] datetime2 NULL,
+    CONSTRAINT [PK_Logins] PRIMARY KEY ([PersonId]),
+    CONSTRAINT [FK_Logins_People_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [People] ([Id]) ON DELETE NO ACTION
 );
 GO
 
@@ -307,6 +323,10 @@ GO
 
 
 CREATE INDEX [IX_Notices_At] ON [Notices] ([At]);
+GO
+
+
+CREATE UNIQUE INDEX [IX_People_Email] ON [People] ([Email]) WHERE [Email] IS NOT NULL;
 GO
 
 

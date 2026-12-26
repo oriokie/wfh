@@ -4,21 +4,11 @@ This installs Workforce at `https://wfh.oriokie.com` as its own Docker Compose p
 
 The server needs root access, Docker with the compose plugin, nginx 1.25.1 or later, certbot and about 1 GB of available memory.
 
-## 1. Register the app in Microsoft Entra
-
-In the [Entra admin center](https://entra.microsoft.com), open **App registrations → New registration**:
-
-1. Choose accounts in this organizational directory only.
-2. Add the **Web** redirect URI `https://wfh.oriokie.com/signin-oidc`.
-3. After creating it, add a second redirect URI under **Authentication**: `https://wfh.oriokie.com/signout-callback-oidc`.
-4. Under **Certificates & secrets**, create a client secret and copy its **Value**. Note when it expires.
-5. Copy the tenant ID and client ID from **Overview**, and your own **Object ID** from **Users**.
-
-## 2. Point DNS at the server
+## 1. Point DNS at the server
 
 Add an A record for `wfh` with the server's address. In Cloudflare, use **DNS only**, so certbot can validate the name.
 
-## 3. Install
+## 2. Install
 
 ```sh
 git clone https://github.com/oriokie/wfh /home/oriokie/apps/workforce
@@ -26,7 +16,7 @@ cd /home/oriokie/apps/workforce
 bash deploy/install.sh
 ```
 
-The first run creates `deploy/.env` and stops to ask for the Entra values. Edit that file, then run it again:
+The first run creates `deploy/.env` and stops. Set `FIRST_ADMIN` in that file to your email address, then run:
 
 ```sh
 bash deploy/install.sh
@@ -35,7 +25,34 @@ bash deploy/nginx-setup.sh
 
 If pulling the image is denied, the package is private. Run `docker login ghcr.io` with a token that has `read:packages`, or make the package public in its GitHub settings. If certbot has no account on this server, set `CERTBOT_EMAIL` for `nginx-setup.sh`.
 
-Sign in with the account whose Object ID is in `FIRST_ADMIN`. Then clear that value and run `install.sh` again. Both units start inactive with no staff or leave balances. Continue with [Configure and reconcile](../OPERATIONS.md#configure-and-reconcile).
+Create a link to choose your password, and open it within 24 hours:
+
+```sh
+docker exec workforce-web dotnet Workforce.dll --sign-in-link you@example.com
+```
+
+Run the same command if an administrator is ever locked out. Both units start inactive with no staff or leave balances. Continue with [Configure and reconcile](../OPERATIONS.md#configure-and-reconcile).
+
+## Give people access
+
+Under **Settings → People**, add the employee with their email address and save. Then select **Create sign-in link** and send them the link privately. It works once, expires after 24 hours and lets them choose a password. Workforce sends no email itself, so a forgotten password also needs a new link.
+
+Ten wrong passwords lock an account for 15 minutes. A new password, a changed email address or a deactivated account ends that person's sessions.
+
+## Add Microsoft Entra sign-in · optional
+
+This adds a **Sign in with Microsoft** button beside the email form. You can do it at any time.
+
+In the [Entra admin center](https://entra.microsoft.com), open **App registrations → New registration**:
+
+1. Choose accounts in this organizational directory only.
+2. Add the **Web** redirect URI `https://wfh.oriokie.com/signin-oidc`.
+3. After creating it, add a second redirect URI under **Authentication**: `https://wfh.oriokie.com/signout-callback-oidc`.
+4. Under **Certificates & secrets**, create a client secret and copy its **Value**. Note when it expires.
+5. Put the tenant ID and client ID from **Overview**, and the secret, in `deploy/.env`. Run `bash deploy/install.sh` again.
+6. Under **Settings → People**, enter each employee's **Object ID** from Entra's **Users** page.
+
+Set `EMAIL_SIGN_IN=false` to allow Microsoft accounts only. Give an administrator an Object ID first.
 
 ## Update
 

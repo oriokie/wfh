@@ -18,7 +18,7 @@ public sealed class Store(IDbContextFactory<WorkforceDb> factory, TimeProvider c
     {
         await using var db=await factory.CreateDbContextAsync();
         var subject=user.Subject();
-        return await db.People.AnyAsync(p=>p.Active && p.Id==actor.Id && p.Subject==subject &&
+        return await EmailSignIn.Current(db,user) && await db.People.AnyAsync(p=>p.Active && p.Id==actor.Id && p.Subject==subject &&
             p.Access==actor.Access && p.UnitId==actor.UnitId);
     }
 

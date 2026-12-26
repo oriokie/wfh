@@ -46,6 +46,7 @@ strong,b{font-weight:640}
 .account summary::-webkit-details-marker{display:none}
 .profile{position:absolute;background:white;z-index:10;right:0;top:48px;color:var(--ink);padding:22px;width:min(334px,90vw);box-shadow:0 10px 42px #17394529;border-radius:14px;border:1px solid var(--line)}
 main.wrap{padding-top:38px;padding-bottom:45px;min-height:calc(100dvh - 163px)}
+.account-panel{max-width:440px;margin-inline:auto}
 .app-foot{padding-block:15px 25px;justify-content:space-between;color:#5c707d;font-size:.85rem;gap:12px;flex-wrap:wrap}
 .demo-dot{display:inline-block;height:8px;width:8px;border-radius:50%;background:#d67b30;margin-right:4px}
 .page-head,.section-title,.manager-line{justify-content:space-between;gap:16px;flex-wrap:wrap}
