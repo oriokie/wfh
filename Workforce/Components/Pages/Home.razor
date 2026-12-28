@@ -30,8 +30,129 @@
 </div>
 @if(Me.Admin)
 {
-    <div class="panel stack"><h2>Department setup</h2><p>Review access rights, staffing limits, calendars and operational roles before opening a unit for bookings.</p>
-    <div class="actions">@foreach(var u in S.Units){<span class="tag @(u.Active?"good":"warn")">@u.Name · @(u.Active?"Active":"Setup")</span>}</div></div>
+    var activePeople=S.People.Count(p=>p.Active);
+    var openUnits=S.Units.Count(u=>u.Active);
+    var setupUnits=S.Units.Count-openUnits;
+    var todayOffice=S.People.Count(p=>p.Active && S.Status(p,S.Today)=="Office");
+    var todayWfh=S.People.Count(p=>p.Active && S.Status(p,S.Today)=="WFH");
+    var todayAway=S.People.Count(p=>p.Active && S.Status(p,S.Today)=="Away");
+    var leaveAccounts=S.Accounts.Select(a=>a.PersonId).Distinct().Count();
+    var upcomingRules=S.Rules.Count(r=>r.Date>=S.Today);
+    <div class="kpi-grid">
+        <section class="balance">
+            <div class="metric-name"><Icon Name="building-2" /> Units open</div>
+            <div class="amount">@openUnits <span>of @S.Units.Count</span></div>
+            <small>@(setupUnits==0?"Every unit is open for planning":$"{setupUnits} still in setup")</small>
+        </section>
+        <section>
+            <div class="metric-name"><Icon Name="users" /> Active people</div>
+            <div class="amount">@activePeople</div>
+            <small>@S.People.Count(p=>p.Active && p.WfhEligible) eligible for WFH</small>
+        </section>
+        <section>
+            <div class="metric-name"><Icon Name="briefcase-business" /> Operational roles</div>
+            <div class="amount">@S.Roles.Count</div>
+            <small>Used by roster and coverage checks</small>
+        </section>
+        <section>
+            <div class="metric-name"><Icon Name="calendar-check" /> Leave accounts</div>
+            <div class="amount">@leaveAccounts</div>
+            <small>People with a planning balance</small>
+        </section>
+    </div>
+    <div class="admin-grid">
+        <div class="stack">
+            <section class="panel stack">
+                <div class="section-title">
+                    <div>
+                        <h2>Department setup</h2>
+                        <p class="muted">Review access rights, staffing limits, calendars and operational roles before opening a unit for bookings.</p>
+                    </div>
+                    <div class="actions">@foreach(var u in S.Units){<span class="tag @(u.Active?"good":"warn")">@u.Name · @(u.Active?"Active":"Setup")</span>}</div>
+                </div>
+                <div class="unit-grid">
+                    @foreach(var unit in S.Units)
+                    {
+                        var members=S.People.Where(p=>p.Active && p.UnitId==unit.Id).ToList();
+                        var office=members.Count(p=>S.Status(p,S.Today)=="Office");
+                        var remote=members.Count(p=>S.Status(p,S.Today)=="WFH");
+                        var away=members.Count(p=>S.Status(p,S.Today)=="Away");
+                        <a class="unit-card" href="/settings?area=Units">
+                            <header>
+                                <div>
+                                    <strong>@unit.Name</strong>
+                                    <small>WFH limit @unit.WfhCap · min on site @unit.MinOffice</small>
+                                </div>
+                                <span class="tag @(unit.Active?"good":"warn")">@(unit.Active?"Active":"Setup")</span>
+                            </header>
+                            <div class="unit-stats">
+                                <div><b>@office</b><span>Office today</span></div>
+                                <div><b>@remote</b><span>WFH today</span></div>
+                                <div><b>@away</b><span>Away today</span></div>
+                            </div>
+                            <small>@members.Count people · min working @unit.MinStaff · max away @unit.MaxAway</small>
+                        </a>
+                    }
+                </div>
+            </section>
+            <section class="panel stack">
+                <div class="section-title"><h2>Today across the department</h2><a href="/calendar">Open calendar</a></div>
+                <div class="coverage-row">
+                    <span class="tag Office"><Icon Name="building-2" Size="15" /> @todayOffice Office</span>
+                    <span class="tag WFH"><Icon Name="house" Size="15" /> @todayWfh WFH</span>
+                    <span class="tag Away"><Icon Name="calendar-minus" Size="15" /> @todayAway Away</span>
+                    <span class="tag">Daily WFH cap @S.Policy.DailyCap</span>
+                    <span class="tag">@(upcomingRules) upcoming calendar @(upcomingRules==1?"exception":"exceptions")</span>
+                </div>
+            </section>
+        </div>
+        <div class="stack">
+            <section class="panel stack">
+                <div class="section-title"><h2>Setup checklist</h2><span class="tag">Policy v@(S.Policy.Version)</span></div>
+                <div class="setup-list">
+                    <a class="setup-link" href="/settings?area=Planning rules">
+                        <span class="check-dot done"><Icon Name="check" Size="13" /></span>
+                        <span class="setup-copy"><strong>Planning rules</strong><small>WFH window, caps and review policy</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                    <a class="setup-link" href="/settings?area=Units">
+                        <span class="check-dot @(openUnits==S.Units.Count && S.Units.Count>0?"done":"")">@if(openUnits==S.Units.Count && S.Units.Count>0){<Icon Name="check" Size="13" />}else{<text>!</text>}</span>
+                        <span class="setup-copy"><strong>Units and staffing limits</strong><small>@openUnits open · @setupUnits in setup</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                    <a class="setup-link" href="/settings?area=People">
+                        <span class="check-dot @(activePeople>1?"done":"")">@if(activePeople>1){<Icon Name="check" Size="13" />}else{<text>!</text>}</span>
+                        <span class="setup-copy"><strong>People and access rights</strong><small>@activePeople active accounts</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                    <a class="setup-link" href="/settings?area=Roles">
+                        <span class="check-dot @(S.Roles.Count>0?"done":"")">@if(S.Roles.Count>0){<Icon Name="check" Size="13" />}else{<text>!</text>}</span>
+                        <span class="setup-copy"><strong>Operational roles</strong><small>@S.Roles.Count roles configured</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                    <a class="setup-link" href="/settings?area=Working calendar">
+                        <span class="check-dot done"><Icon Name="check" Size="13" /></span>
+                        <span class="setup-copy"><strong>Working calendar</strong><small>Holidays, openings and dated limits</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                    <a class="setup-link" href="/settings?area=Leave accounts">
+                        <span class="check-dot @(leaveAccounts>0?"done":"")">@if(leaveAccounts>0){<Icon Name="check" Size="13" />}else{<text>!</text>}</span>
+                        <span class="setup-copy"><strong>Leave accounts</strong><small>@leaveAccounts people with a balance</small></span>
+                        <Icon Name="chevron-right" Size="16" />
+                    </a>
+                </div>
+            </section>
+            <section class="panel stack">
+                <h2>Quick links</h2>
+                <div class="shortcut-grid">
+                    <a class="shortcut" href="/calendar"><Icon Name="calendar-days" /><strong>Workforce calendar</strong><small class="muted">Week, month and downloads</small></a>
+                    <a class="shortcut" href="/requests"><Icon Name="inbox" /><strong>Requests and inbox</strong><small class="muted">Bookings, reviews and notices</small></a>
+                    <a class="shortcut" href="/settings?area=Audit history"><Icon Name="history" /><strong>Audit history</strong><small class="muted">Recent configuration decisions</small></a>
+                    <a class="shortcut" href="/settings"><Icon Name="settings-2" /><strong>All settings</strong><small class="muted">Simulate and apply changes</small></a>
+                </div>
+            </section>
+        </div>
+    </div>
 }
 else
 {
@@ -66,6 +187,17 @@ else
             @if(pending.Count>0){<a href="/requests">View position and timing <Icon Name="arrow-up-right" Size="15" /></a>}
             else{<small>No dates on hold in the queue</small>}
         </section>
+    </div>
+    <div class="week-strip" aria-label="This week at a glance">
+        @foreach(var day in week)
+        {
+            var status=S.Status(Me,day);
+            <a class="week-chip @(day==S.Today?"today":"")" href="@($"/calendar?date={day:yyyy-MM-dd}&view=week")">
+                <small>@day.ToString("ddd")</small>
+                <b>@day.Day</b>
+                <span class="tag @status">@status</span>
+            </a>
+        }
     </div>
     <div class="home-main">
         <section class="panel schedule">
@@ -102,7 +234,7 @@ else
         <div class="stack">
             <section class="panel">
                 <div class="section-title"><h2>Assigned tasks</h2><span class="tag">@tasks.Count</span></div>
-                @if(tasks.Count==0){<p class="empty">No confirmed tasks for this week.</p>}
+                @if(tasks.Count==0){<div class="empty-state"><Icon Name="clipboard-list" /><p class="empty">No confirmed tasks for this week.</p></div>}
                 @foreach(var task in tasks)
                 {
                     <div class="info-row"><Icon Name="clipboard-list" /><div><strong>@task.Name</strong><small>@task.Date.ToString("ddd d MMM") · @Scheduling.Time(task.Start) – @Scheduling.Time(task.End)</small></div></div>
@@ -114,7 +246,7 @@ else
                 {
                     <div class="info-row"><Icon Name="bell" /><div>@notice.Text<small>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(notice.At,DateTimeKind.Utc),TimeZoneInfo.FindSystemTimeZoneById(S.Policy.Zone)).ToString("d MMM · HH:mm")</small></div></div>
                 }
-                @if(S.Notices.Count==0){<p class="empty">You’re up to date.</p>}
+                @if(S.Notices.Count==0){<div class="empty-state"><Icon Name="bell" /><p class="empty">You’re up to date.</p></div>}
             </section>
             <aside class="guide">
                 <Icon Name="info" Size="20"/><div><strong>Planning leave?</strong>

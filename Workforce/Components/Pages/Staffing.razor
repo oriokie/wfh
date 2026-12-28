@@ -23,7 +23,7 @@ else
         </section>
         <div class="stack">
             <h2>Decisions</h2>
-            @if(!Rows.Any()){<div class="panel muted">No proposals yet.</div>}
+            @if(!Rows.Any()){<div class="panel empty-state"><Icon Name="sliders-horizontal" /><p class="muted">No proposals yet.</p></div>}
             @foreach(var item in Rows)
             {
                 <article class="panel stack" @key="item.Id">
