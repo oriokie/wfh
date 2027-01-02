@@ -140,6 +140,8 @@ CREATE TABLE [People] (
     [End] int NOT NULL,
     [MaxMinutes] int NOT NULL,
     [QualifiedUntil] date NULL,
+    [Birthday] date NULL,
+    [HiredOn] date NULL,
     CONSTRAINT [PK_People] PRIMARY KEY ([Id]),
     CONSTRAINT [FK_People_Units_UnitId] FOREIGN KEY ([UnitId]) REFERENCES [Units] ([Id]) ON DELETE NO ACTION
 );
@@ -193,6 +195,9 @@ CREATE TABLE [Accounts] (
     [LeaveType] nvarchar(80) NOT NULL,
     [Year] int NOT NULL,
     [Days] decimal(10,2) NOT NULL,
+    [Allowance] decimal(10,2) NOT NULL,
+    [CarriedForward] decimal(10,2) NOT NULL,
+    [Uncapped] bit NOT NULL,
     [AsOf] date NOT NULL,
     CONSTRAINT [PK_Accounts] PRIMARY KEY ([Id]),
     CONSTRAINT [FK_Accounts_People_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [People] ([Id]) ON DELETE NO ACTION
@@ -220,6 +225,7 @@ CREATE TABLE [Requests] (
     [PersonId] nvarchar(64) NOT NULL,
     [Kind] nvarchar(max) NOT NULL,
     [LeaveType] nvarchar(max) NOT NULL,
+    [Portion] nvarchar(16) NOT NULL,
     [Start] date NOT NULL,
     [End] date NOT NULL,
     [Dates] nvarchar(max) NOT NULL,

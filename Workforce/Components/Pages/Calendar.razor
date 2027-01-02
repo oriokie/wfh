@@ -13,8 +13,8 @@
     <div class="page-head">
         <div>
             <div class="eyebrow">@S.Unit(unit).Name</div>
-            <h1>Workforce calendar</h1>
-            <div class="muted">@data.Scope · @data.Zone · Revision @data.Revision</div>
+            <h1>Calendar</h1>
+            <div class="muted">Named leave and WFH for each day · @data.Scope · @data.Zone</div>
         </div>
         <div class="actions">
             <button @ref="downloadButton" class="btn" @onclick="OpenDownloads" aria-expanded="@((download) ? "true" : "false")">
@@ -164,40 +164,111 @@
         </div>
     </section>
     @if (!days.Any(d=>d.Counts.Sum()>0)) { <p role="status" class="cal-context">No matching entries in this period.</p> }
-    @if (detail is { } chosen)
+    @if (applyOpen && rangeStart is { } fromDay && rangeEnd is { } toDay)
     {
-        <section class="panel cal-detail" aria-labelledby="detail-title">
+        var start = fromDay <= toDay ? fromDay : toDay;
+        var end = fromDay <= toDay ? toDay : fromDay;
+        <section class="panel cal-apply" aria-labelledby="apply-title">
             <div class="cal-row">
-                <h2 id="detail-title" tabindex="-1" @ref="detailTitle">@chosen.ToString("dddd, d MMMM yyyy")</h2>
-                <button class="btn" @onclick="CloseDetail">Close details</button>
+                <h2 id="apply-title" tabindex="-1" @ref="detailTitle">Apply from the calendar</h2>
+                <button class="btn" @onclick="CloseApply">Close</button>
             </div>
-            <p><strong>@S.Unit(unit).Name</strong> · @dayCheck</p>
-            <div class="cal-people">
-                @foreach (var person in VisiblePeople(data,chosen))
-                {
-                    <div>
-                        <strong>@person.Name</strong>
-                        <span class="cal-chip @person.Status">@person.Status</span>
-                        @foreach (var work in Work(person.Id,chosen)) { <small>@work</small> }
-                    </div>
-                }
+            <p><strong>@start.ToString("ddd d MMM")@(start == end ? "" : $" – {end:ddd d MMM yyyy}")</strong> · tap another day to extend the range. Shift-click or drag also selects a range.</p>
+            <div class="fields">
+                <label>Type
+                    <select @bind="applyKind" @bind:after="RefreshCheck">
+                        <option value="annual">Annual leave</option>
+                        <option value="annual-am">Half-day morning</option>
+                        <option value="annual-pm">Half-day afternoon</option>
+                        <option value="sick">Sick leave</option>
+                        <option value="education">Education leave</option>
+                        <option value="parental">Other leave · parental</option>
+                        <option value="compassionate">Other leave · compassionate</option>
+                        <option value="wfh">Work from home</option>
+                    </select>
+                </label>
+                <label>Note · optional
+                    <input maxlength="350" @bind="applyNote" @bind:after="RefreshCheck" placeholder="Operational note, no personal details" />
+                </label>
             </div>
-            @if (data.Names.Length==0) { <p>@StatusText(days.Single(x=>x.Date==chosen))</p> }
+            <ul class="cal-checks">
+                @foreach (var line in applyNotes) { <li>@line</li> }
+            </ul>
+            @if (applyCheck is { } check)
+            {
+                <p class="@(check.Allowed ? "cal-ok" : "error")" role="status">@check.Message</p>
+            }
             <div class="actions">
-                <a class="btn primary" href="@PlanUrl">Check availability</a>
-                <button class="btn" @onclick="() => ChangeView(Week)">Open week</button>
+                <button class="btn primary" @onclick="SubmitApply" disabled="@(applyCheck?.Allowed != true)">Submit for manager approval</button>
             </div>
+            @foreach (var mine in MyHolds(start, end))
+            {
+                <div class="cal-row">
+                    <span>Your @(mine.Kind == "WFH" ? "WFH" : mine.LeaveType) · @mine.Status</span>
+                    @if (Bookings.CanCancel(S, mine))
+                    {
+                        <button class="btn" @onclick="() => CancelMine(mine.Id)">Cancel request</button>
+                    }
+                </div>
+            }
+            @foreach (var review in ReviewsOn(start, end))
+            {
+                <div class="stack">
+                    <strong>@S.Person(review.PersonId).Name · @(review.Kind == "WFH" ? "WFH" : review.LeaveType) · pending</strong>
+                    <label>Decision reason
+                        <input maxlength="350" @bind="decision" placeholder="Operational reason shared with the employee" />
+                    </label>
+                    <div class="actions">
+                        <button class="btn primary" @onclick="() => Decide(review.Id, true)">Approve</button>
+                        <button class="btn danger" @onclick="() => Decide(review.Id, false)">Decline</button>
+                    </div>
+                </div>
+            }
+            @if (detail is { } chosen)
+            {
+                <p class="muted">@S.Unit(unit).Name · @dayCheck</p>
+                <div class="cal-people">
+                    @foreach (var person in VisiblePeople(data, chosen))
+                    {
+                        <div>
+                            <strong>@person.Name</strong>
+                            <span class="cal-chip @person.Status">@person.Status</span>
+                        </div>
+                    }
+                </div>
+            }
         </section>
     }
-    <div class="cal-legend">
-        @foreach (var item in CalendarFiles.Labels.Where((x,i)=>days.Any(d=>d.Counts[i]>0)))
+    <div class="cal-legend" aria-label="Colour legend">
+        @foreach (var tone in Legend)
         {
-            <span class="cal-chip @item">@item</span>
+            <span class="cal-chip @tone">@LeaveCodes.ToneLabel(tone)</span>
         }
-        <span class="muted">Away means planned time off. Review is a temporary hold.</span>
     </div>
     @if (view == Week)
     {
+        <section class="cal-board" aria-label="Week of named leave and WFH">
+            @foreach (var d in days)
+            {
+                <article class="cal-board-day @(d.Date==S.Today ? "today" : "")">
+                    <button class="cal-dayhead @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
+                        @d.Date.ToString("ddd") <b>@d.Date.Day</b>
+                    </button>
+                    @if (S.Rule(unit, d.Date)?.Closed == true)
+                    {
+                        <span class="cal-chip Holiday">@((S.Rule(unit, d.Date)?.Name) ?? "Public holiday")</span>
+                    }
+                    @foreach (var item in Named(d.Date))
+                    {
+                        <span class="cal-chip @item.Tone">@item.Name</span>
+                    }
+                    @if (Named(d.Date).Count == 0 && S.Rule(unit, d.Date)?.Closed != true)
+                    {
+                        <small class="muted">No leave or WFH</small>
+                    }
+                </article>
+            }
+        </section>
         <section class="cal-week cal-wide">
             <table>
                 <caption class="cal-hidden">Week starting @data.First.ToLongDateString()</caption>
@@ -206,7 +277,7 @@
                     @foreach(var d in days)
                     {
                         <th scope="col">
-                            <button class="cal-dayhead @DayClass(d)" @onclick="() => Inspect(d.Date)">
+                            <button class="cal-dayhead @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
                                 @d.Date.ToString("ddd") <b>@d.Date.Day</b>
                             </button>
                         </th>
@@ -254,14 +325,16 @@
             @for(int i=0;i<days[0].Date.DayNumber%7;i++){ <div class="cal-out"></div> }
             @foreach(var d in days)
             {
-                <button class="cal-date @DayClass(d)" @onclick="() => Inspect(d.Date)" aria-label="@DayText(d)">
+                <button class="cal-date @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd" aria-label="@DayText(d)">
                     <span class="cal-number">@d.Date.Day</span>
                     <span class="cal-badges">
-                        @for(int i=0;i<d.Counts.Length;i++)
+                        @if (S.Rule(unit, d.Date)?.Closed == true)
                         {
-                            if(d.Counts[i]==0) continue;
-                            var label=CalendarFiles.Labels[i];
-                            <span class="cal-chip @label">@d.Counts[i] @label</span>
+                            <span class="cal-chip Holiday">Holiday</span>
+                        }
+                        @foreach (var item in Named(d.Date))
+                        {
+                            <span class="cal-chip @item.Tone">@item.Name</span>
                         }
                     </span>
                     @if(d.Note!="") { <small>@d.Note</small> }
@@ -298,7 +371,7 @@
         <section class="cal-list @(view=="List" ? "" : "cal-mobile")" aria-label="Dates">
             @foreach(var d in days)
             {
-                <button class="@DayClass(d)" @onclick="() => Inspect(d.Date)">
+                <button class="@DayClass(d)" @onclick="e => Pick(d.Date, e)">
                     <span><strong>@d.Date.ToString("ddd d MMM")</strong><small>@d.Note</small></span>
                     <span>@StatusText(d) @if(risks[d.Date].Risk) { <small class="cal-risk">Check staffing</small> }</span>
                     <Icon Name="chevron-right" />
@@ -316,6 +389,7 @@
     [SupplyParameterFromQuery(Name="unit")] public string? UnitKey { get; set; }
     private const string Week = "Week";
     private static readonly string[] views = [Week,"Month","Year","List"];
+    private static readonly string[] Legend = ["Annual","Half","Sick","Education","Other","WFH","Holiday","Pending"];
     private static readonly string[] weekdays = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
     private string view = Week, scope="", filter="All", employee="", dayCheck="";
     private string UnitId => scope=="" ? Me.UnitId : scope;
@@ -374,6 +448,7 @@
         lastRevision=S.Revision;
         return shown;
     }
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private static string Initials(string name) => string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(n=>n[0]));
     private static string DateSpan(DateOnly a,DateOnly b) => $"{a:d MMM yyyy} – {b:d MMM yyyy}";
     private string Caption(CalendarSnapshot d) => view switch {
@@ -393,7 +468,7 @@
         (risks[d.Date].Risk ? ", check staffing" : "");
     private string DayClass(CalendarDay d) => string.Join(" ",d.Date==S.Today ? "today" : "",
         risks[d.Date].Risk ? "warning" : risks[d.Date].Margin==null ? "closed" : "",
-        detail==d.Date ? "selected" : "",d.Counts.Sum()==0 ? "nomatch" : "");
+        detail==d.Date || InRange(d.Date) ? "selected" : "",d.Counts.Sum()==0 ? "nomatch" : "");
     private IEnumerable<(string Id,string Name,string Status)> VisiblePeople(CalendarSnapshot data,DateOnly date)
     {
         var row=data.Days.Single(d=>d.Date==date);
@@ -431,7 +506,105 @@
         };
         if (risks[day].Draft>0) dayCheck+=$" {risks[day].Draft} minutes of draft demand remain unfilled.";
     }
-    private void CloseDetail() { detail=null; }
+    private void CloseDetail() { detail=null; applyOpen=false; }
+    private void CloseApply() => CloseDetail();
+    private bool applyOpen, dragging;
+    private DateOnly? rangeStart, rangeEnd;
+    private string applyKind = "annual", applyNote = "", decision = "";
+    private BookingCheck? applyCheck;
+    private List<string> applyNotes = [];
+    private bool InRange(DateOnly day) => rangeStart is { } a && rangeEnd is { } b && day >= (a <= b ? a : b) && day <= (a <= b ? b : a);
+    private async Task Pick(DateOnly day, MouseEventArgs e)
+    {
+        if (e.ShiftKey && rangeStart is not null) rangeEnd = day;
+        else if (applyOpen && rangeStart is not null && rangeEnd == rangeStart && day != rangeStart) rangeEnd = day;
+        else { rangeStart = day; rangeEnd = day; }
+        applyOpen = true;
+        await Inspect(day);
+        RefreshCheck();
+    }
+    private DateOnly? dragDay;
+    private bool dragMoved;
+    private void DragStart(DateOnly day) { dragging = true; dragMoved = false; dragDay = day; }
+    private void DragOver(DateOnly day)
+    {
+        if (!dragging || dragDay is null || day == dragDay) return;
+        dragMoved = true;
+        rangeStart = dragDay;
+        rangeEnd = day;
+    }
+    private async Task DragEnd()
+    {
+        if (!dragging) return;
+        dragging = false;
+        if (dragMoved && rangeEnd is { } day) { applyOpen = true; await Inspect(day); RefreshCheck(); }
+    }
+    private PlanInput ApplyInput()
+    {
+        var start = rangeStart!.Value <= rangeEnd!.Value ? rangeStart.Value : rangeEnd.Value;
+        var end = rangeStart.Value <= rangeEnd.Value ? rangeEnd.Value : rangeStart.Value;
+        var (wfh, type, portion) = applyKind switch
+        {
+            "wfh" => (true, "", "Full"),
+            "annual-am" => (false, LeaveCodes.Annual, "Morning"),
+            "annual-pm" => (false, LeaveCodes.Annual, "Afternoon"),
+            "sick" => (false, LeaveCodes.Sick, "Full"),
+            "education" => (false, LeaveCodes.Education, "Full"),
+            "parental" => (false, LeaveCodes.Parental, "Full"),
+            "compassionate" => (false, LeaveCodes.Compassionate, "Full"),
+            _ => (false, LeaveCodes.Annual, "Full")
+        };
+        return new(wfh, start, end, type, Reason: applyNote, Portion: portion, RequireReview: true);
+    }
+    private void RefreshCheck()
+    {
+        applyNotes = [];
+        applyCheck = null;
+        if (S == null || rangeStart is null || rangeEnd is null) return;
+        var input = ApplyInput();
+        var days = Enumerable.Range(0, input.End.DayNumber - input.Start.DayNumber + 1).Select(input.Start.AddDays).ToList();
+        var weekends = days.Where(d => !LeaveCodes.Weekday(d)).ToList();
+        var holidays = days.Where(d => LeaveCodes.Weekday(d) && S.Rule(Me.UnitId, d)?.Closed == true).ToList();
+        var counted = days.Where(d => LeaveCodes.Weekday(d) && S.Rule(Me.UnitId, d)?.Closed != true).ToList();
+        if (weekends.Count > 0) applyNotes.Add($"Weekends are not leave days. {weekends.Count} weekend day(s) will be skipped.");
+        if (holidays.Count > 0) applyNotes.Add($"Public holidays are skipped: {string.Join(", ", holidays.Select(d => d.ToString("d MMM")))}.");
+        applyNotes.Add(counted.Count == 0 ? "No weekday remains in this selection." : $"{counted.Count} weekday(s) will be requested.");
+        if (!input.Wfh)
+        {
+            var weight = input.Portion is "Morning" or "Afternoon" ? 0.5m : 1m;
+            var before = Bookings.Available(S, Me.Id, input.LeaveType, input.Start.Year);
+            applyNotes.Add($"Balance: {before:0.#} day(s) available, {counted.Count * weight:0.#} requested, {before - counted.Count * weight:0.#} remaining if approved.");
+        }
+        else applyNotes.Add("WFH is limited to one day per person per week.");
+        applyCheck = Bookings.Preview(S, input);
+        if (applyCheck.Allowed) applyNotes.Add("Staffing caps and the weekly WFH rule were checked for these dates.");
+    }
+    private async Task SubmitApply()
+    {
+        var input = ApplyInput();
+        if (await Save(s => Bookings.Submit(s, input), "Submitted for manager approval.", true))
+        {
+            applyNote = "";
+            RefreshCheck();
+        }
+    }
+    private IEnumerable<Request> MyHolds(DateOnly start, DateOnly end) =>
+        S.Requests.Where(r => r.PersonId == Me.Id && r.Holds && r.Dates.Any(d => d >= start && d <= end));
+    private IEnumerable<Request> ReviewsOn(DateOnly start, DateOnly end) =>
+        S.Requests.Where(r => Bookings.CanReview(S, r) && r.Dates.Any(d => d >= start && d <= end));
+    private async Task CancelMine(string id)
+    {
+        if (await Save(s => Bookings.Cancel(s, id), "Request cancelled.")) RefreshCheck();
+    }
+    private async Task Decide(string id, bool approve)
+    {
+        var reason = string.IsNullOrWhiteSpace(decision) ? (approve ? "Approved from the calendar." : "Declined from the calendar.") : decision;
+        if (await Save(s => Bookings.Review(s, id, approve, reason), approve ? "Request approved." : "Request declined."))
+        {
+            decision = "";
+            RefreshCheck();
+        }
+    }
     private void Reset() { shown=null; CloseDetail(); download=false; }
     private async Task ChangeScope()
     {
@@ -526,6 +699,13 @@
         catch(RuleException ex) { progress=null; fileError=ex.Message; }
         catch(Exception) { fileError="Unable to check this export. Refresh or try again."; }
     }
+    private List<(string Name, string Tone)> Named(DateOnly day) =>
+        S.People.Where(p => p.Active && p.UnitId == UnitId)
+            .Select(p => (p, hold: S.Requests.FirstOrDefault(r => r.PersonId == p.Id && r.Holds && r.Dates.Contains(day) && (r.Kind == "WFH" || LeaveCodes.Weekday(day)))))
+            .Where(x => x.hold != null)
+            .OrderBy(x => x.hold!.Kind == "WFH" ? 1 : 0).ThenBy(x => x.p.Name)
+            .Select(x => (Bookings.Pending(x.hold!) ? x.p.Name + " · pending" : x.p.Name, LeaveCodes.Tone(x.hold!)))
+            .ToList();
     private Task Retry()=>progress==null ? Task.CompletedTask : Poll(progress.Id,"retry");
     private async Task Cancel()
     {

@@ -53,6 +53,8 @@ public class Person : Entity
     public int End { get; set; } = 1020;
     public int MaxMinutes { get; set; } = 480;
     public DateOnly? QualifiedUntil { get; set; }
+    public DateOnly? Birthday { get; set; }
+    public DateOnly? HiredOn { get; set; }
     public bool CanManage(string unitId) => Active && (Access == "Manager" || Access == "Supervisor" && UnitId == unitId);
     [NotMapped] public bool Admin => Active && Access == "Administrator";
 }
@@ -118,6 +120,9 @@ public class LeaveAccount : Entity
     public string LeaveType { get; set; } = "";
     public int Year { get; set; }
     public decimal Days { get; set; }
+    public decimal Allowance { get; set; }
+    public decimal CarriedForward { get; set; }
+    public bool Uncapped { get; set; }
     public DateOnly AsOf { get; set; }
 }
 public class Request : Entity
@@ -125,6 +130,7 @@ public class Request : Entity
     public string PersonId { get; set; } = "";
     public string Kind { get; set; } = "WFH";
     public string LeaveType { get; set; } = "";
+    public string Portion { get; set; } = "Full";
     public DateOnly Start { get; set; }
     public DateOnly End { get; set; }
     public List<DateOnly> Dates { get; set; } = [];
@@ -151,6 +157,9 @@ public class Request : Entity
     public bool Emergency { get; set; }
     public bool Exception { get; set; }
     [NotMapped] public bool Holds => Status is "Planned" or "Confirmed" or "Pending review";
+    [NotMapped] public bool HalfDay => Portion is "Morning" or "Afternoon";
+    [NotMapped] public decimal DayWeight => HalfDay ? 0.5m : 1m;
+    public decimal DaysIn(int year) => Dates.Count(date => date.Year == year && (Kind != "Leave" || LeaveCodes.Weekday(date))) * DayWeight;
 }
 public class Notice : Entity
 {

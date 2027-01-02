@@ -60,6 +60,20 @@ public sealed class EmailSignIn(IDbContextFactory<WorkforceDb> factory, Store st
         return await Issue(db, await db.People.SingleAsync(p => p.Id == personId));
     }
 
+    public async Task<IReadOnlyList<(string Name, string Email, string Link)>> CreateLinks(ClaimsPrincipal administrator, IEnumerable<string> personIds)
+    {
+        var ids = personIds.Distinct().ToArray();
+        var links = new List<(string, string, string)>();
+        foreach (var id in ids)
+        {
+            var token = await CreateLink(administrator, id);
+            await using var db = await factory.CreateDbContextAsync();
+            var person = await db.People.SingleAsync(p => p.Id == id);
+            links.Add((person.Name, person.Email ?? "", token));
+        }
+        return links;
+    }
+
     /// <summary>For the server operator: the first administrator, or one who is locked out.</summary>
     public async Task<string> CreateLinkFromHost(string email)
     {

@@ -127,6 +127,8 @@ CREATE TABLE `People` (
     `End` int NOT NULL,
     `MaxMinutes` int NOT NULL,
     `QualifiedUntil` date NULL,
+    `Birthday` date NULL,
+    `HiredOn` date NULL,
     CONSTRAINT `PK_People` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_People_Units_UnitId` FOREIGN KEY (`UnitId`) REFERENCES `Units` (`Id`) ON DELETE RESTRICT
 ) CHARACTER SET=utf8mb4;
@@ -177,6 +179,9 @@ CREATE TABLE `Accounts` (
     `LeaveType` varchar(80) CHARACTER SET utf8mb4 NOT NULL,
     `Year` int NOT NULL,
     `Days` decimal(10,2) NOT NULL,
+    `Allowance` decimal(10,2) NOT NULL,
+    `CarriedForward` decimal(10,2) NOT NULL,
+    `Uncapped` tinyint(1) NOT NULL,
     `AsOf` date NOT NULL,
     CONSTRAINT `PK_Accounts` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_Accounts_People_PersonId` FOREIGN KEY (`PersonId`) REFERENCES `People` (`Id`) ON DELETE RESTRICT
@@ -202,6 +207,7 @@ CREATE TABLE `Requests` (
     `PersonId` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
     `Kind` longtext CHARACTER SET utf8mb4 NOT NULL,
     `LeaveType` longtext CHARACTER SET utf8mb4 NOT NULL,
+    `Portion` varchar(16) CHARACTER SET utf8mb4 NOT NULL,
     `Start` date NOT NULL,
     `End` date NOT NULL,
     `Dates` longtext CHARACTER SET utf8mb4 NOT NULL,

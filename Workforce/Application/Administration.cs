@@ -92,8 +92,8 @@ public static class Administration
         {
             null => "No record",
             Person p => $"{p.UnitId}, {p.Access}, active {p.Active}, email sign-in {p.Email != null}, remote {p.WfhEligible}, days {string.Join(",", p.WorkDays)}, " +
-                $"{p.Start}-{p.End}, limit {p.MaxMinutes}, skills {string.Join(",", p.Skills)}, valid to {p.QualifiedUntil}",
-            LeaveAccount a => $"{a.Year} allocation {a.Days:0.##}, as of {a.AsOf:yyyy-MM-dd}",
+                $"{p.Start}-{p.End}, limit {p.MaxMinutes}, skills {string.Join(",", p.Skills)}, valid to {p.QualifiedUntil}, birthday {p.Birthday}, hired {p.HiredOn}",
+            LeaveAccount a => $"{a.Year} allocation {a.Days:0.##} (allowance {a.Allowance:0.##}, carried {a.CarriedForward:0.##}), as of {a.AsOf:yyyy-MM-dd}",
             Policy p => $"{p.Zone}, WFH {p.DailyCap}, window {p.WindowDays}, priority {p.HistoryWeeks}, release {p.ReleaseDays}, " +
                 $"leave review {p.LeaveReview}, publication review {p.PublicationReview}, manager exceptions {p.ManagerExceptions}, due {p.ReviewHours}h, rotation {p.RotationWeeks}, prefer rotation {p.PreferRotation}, HR link {p.LeaveUrl}",
             _ => JsonSerializer.Serialize(found, found.GetType())
@@ -208,9 +208,16 @@ public static class Administration
             case LeaveAccount account:
                 s.Person(account.PersonId);
                 account.LeaveType = Name(account.LeaveType);
+                account.LeaveType = LeaveCodes.Canonical(account.LeaveType);
+                if (account.Allowance > 0 || account.CarriedForward > 0)
+                    account.Days = account.Allowance + account.CarriedForward;
+                if (LeaveCodes.Uncapped(account.LeaveType)) account.Uncapped = true;
                 Require(account.LeaveType.Length <= 80 && account.Year is >= 1900 and <= 9999 &&
                     account.AsOf != default && account.AsOf <= s.Today && account.Days is >= 0 and <= 100000 &&
-                    decimal.Round(account.Days, 2) == account.Days, "Check allocation, leave type, year and source date.");
+                    account.Allowance is >= 0 and <= 100000 && account.CarriedForward is >= 0 and <= 100000 &&
+                    decimal.Round(account.Days, 2) == account.Days && decimal.Round(account.Allowance, 2) == account.Allowance &&
+                    decimal.Round(account.CarriedForward, 2) == account.CarriedForward,
+                    "Check allocation, leave type, year and source date.");
                 Require(!s.Accounts.Any(x => x.Id == account.Id && (x.PersonId != account.PersonId || x.Year != account.Year ||
                     x.LeaveType != account.LeaveType || x.AsOf > account.AsOf)), "Keep the account, year and leave type. Use current evidence.");
                 Require(!s.Accounts.Any(x => x.Id != account.Id && x.PersonId == account.PersonId && x.Year == account.Year &&

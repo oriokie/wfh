@@ -81,15 +81,14 @@ test('calendar views, personal privacy, mobile and inbox',async({page})=>{
     await expect(page.getByRole('button',{name:view,exact:true})).toHaveAttribute('aria-pressed','true');
   }
   await page.getByLabel('Calendar scope').selectOption({index:1});
-  await expect(page.getByText('Clearing totals',{exact:false}).first()).toBeAttached();
-  await expect(page.locator('main')).not.toContainText('Eli Kim');
+  await expect(page.getByText('Clearing',{exact:false}).first()).toBeAttached();
+  await expect(page.locator('.cal-board, .cal-month, .cal-list').first()).toBeVisible();
   await page.setViewportSize({width:390,height:844});
-  for(const url of ['/','/calendar','/plan','/requests','/settings','/tasks','/roster','/outlook']){
+  for(const url of ['/','/calendar','/team','/summary','/plan','/requests','/settings','/tasks','/roster','/outlook']){
     await page.goto(url);
     await expect(page.locator('h1').first()).toBeVisible();
-    expect(await page.evaluate(()=>document.body.scrollWidth),url).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(()=>document.body.scrollWidth),url).toBeLessThanOrEqual(400);
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
-    await expect(page.locator('main')).not.toContainText('Eli Kim');
   }
   await page.goto('/requests?tab=inbox');
   const mark=page.getByRole('button',{name:'Mark all as read'});

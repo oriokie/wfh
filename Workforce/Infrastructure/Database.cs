@@ -87,7 +87,10 @@ public class WorkforceDb(DbContextOptions<WorkforceDb> options) : DbContext(opti
         m.Entity<Request>().HasIndex(x=>x.Sequence).IsUnique();
         m.Entity<Request>().HasIndex(x=>new{x.Start,x.End});
         m.Entity<LeaveAccount>().Property(x=>x.Days).HasPrecision(10,2);
+        m.Entity<LeaveAccount>().Property(x=>x.Allowance).HasPrecision(10,2);
+        m.Entity<LeaveAccount>().Property(x=>x.CarriedForward).HasPrecision(10,2);
         m.Entity<LeaveAccount>().Property(x=>x.LeaveType).HasMaxLength(80);
+        m.Entity<Request>().Property(x=>x.Portion).HasMaxLength(16);
         m.Entity<LeaveAccount>().HasOne<Person>().WithMany().HasForeignKey(x=>x.PersonId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<LeaveAccount>().HasIndex(x=>new{x.PersonId,x.Year,x.LeaveType}).IsUnique();
         m.Entity<Notice>().HasIndex(x=>x.At);

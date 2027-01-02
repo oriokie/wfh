@@ -45,6 +45,8 @@ services:
       Workforce__PublicUrl: https://${DOMAIN:?}
       Workforce__FirstAdmin: ${FIRST_ADMIN:-}
       Workforce__ReadOnly: ${READ_ONLY:-false}
+      Workforce__UpdateDir: /updates
+      Workforce__GitSha: ${GIT_SHA:-}
       ConnectionStrings__Workforce: Server=db;Database=workforce;User=workforce;Password=${DB_PASSWORD:?}
       Entra__TenantId: ${ENTRA_TENANT_ID:-}
       Entra__ClientId: ${ENTRA_CLIENT_ID:-}
@@ -53,6 +55,7 @@ services:
       - "127.0.0.1:${WEB_PORT:?}:8080"
     volumes:
       - keys:/home/app/.aspnet/DataProtection-Keys
+      - ./var/update:/updates
     logging: *logging
 
 volumes:

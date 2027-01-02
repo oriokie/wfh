@@ -25,13 +25,13 @@ Open [Workforce](http://127.0.0.1:5219). Use the initials menu to switch demo pr
 
 - The Monday–Sunday week allows one WFH day per eligible person. The default department limit is four per day, with three in Clearing and one in Item Processing. Outlook tests whether the actual skills, shifts, bookings and limits permit a place for everyone.
 - WFH opens at 09:00 department time, 28 calendar days ahead. Ordinary requests use receipt order. Monday and Friday give first access to people without a competitive day in the preceding eight weeks. A later competitive reservation also prevents booking in reverse order for extra priority. At noon two operating days ahead, remaining places open by frozen score, then receipt order. Queue position is indicative while eligibility changes.
-- Leave uses whole working days. Multi-day plans reserve all eligible workdays together. **Local leave review defaults to off.** Enable it under Settings → Planning rules → Require local leave review. A pending review holds capacity and balance. A change awaiting review holds the original dates only. Overdue reviews escalate after 48 hours by default.
+- Leave uses working days. Annual and sick leave can be a morning or afternoon half-day. Multi-day plans reserve all eligible workdays together. **Local leave review defaults to off.** Enable it under Settings → Planning rules → Require local leave review. A pending review holds capacity and balance. A change awaiting review holds the original dates only. Overdue reviews escalate after 48 hours by default.
 - A waitlist entry holds no new capacity. Cancellations and amendments rerun eligibility and coverage. A persisted queue worker also handles timed releases, escalations and retries. Notices appear in Requests → Inbox. An emergency records the actual absence and alerts management even when replacement cover is needed.
 - A dated staffing exception can change a unit WFH limit within the department ceiling. Late WFH and staffing exceptions require independent review. Publication review is optional. No review authorizes conflicting assignments or relaxes required qualifications.
 
 ## Calendar and downloads
 
-Use **Calendar** to move between week, month, year and list views. Click a date to check cover and inspect work. Filter by scope and status. Employees see personal details and team totals. Supervisors and managers can inspect named schedules within their scope.
+Use **Team sheet** for the monthly grid with the same codes as the leave workbook, and **Leave summary** for allowance, carried forward, taken and remaining days. Use **Calendar** to move between week, month, year and list views. Click a date to check cover and inspect work. Filter by scope and status. Employees see personal details and team totals. Supervisors and managers can inspect named schedules within their scope.
 
 Select **Download**, choose the format and period, then **Prepare file**. When it is ready, select the download link.
 

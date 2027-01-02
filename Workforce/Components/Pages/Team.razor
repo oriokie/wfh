@@ -1,0 +1,118 @@
+@page "/team"
+@inherits PlannerPage
+<PageTitle>Team sheet · Workforce</PageTitle>
+@{
+    var first = new DateOnly(Month.Year, Month.Month, 1);
+    var length = DateTime.DaysInMonth(first.Year, first.Month);
+    var days = Enumerable.Range(0, length).Select(i => first.AddDays(i)).ToArray();
+    var unit = UnitId;
+    var people = S.People.Where(p => p.Active && p.UnitId == unit && !p.Admin).OrderBy(p => p.Name).ToList();
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow">@S.Unit(unit).Name</div>
+        <h1>Team sheet</h1>
+        <p class="muted">Monthly codes for leave, WFH, holidays, birthdays and anniversaries.</p>
+    </div>
+    <div class="actions">
+        <button class="btn" @onclick="() => Move(-1)">Previous</button>
+        <strong>@first.ToString("MMMM yyyy")</strong>
+        <button class="btn" @onclick="() => Move(1)">Next</button>
+        <a class="btn" href="/summary">Yearly summary</a>
+        @if (Me.Admin || Me.Access is "Manager" or "Supervisor")
+        {
+            <a class="btn" href="@($"/leave-schedule.xlsx?year={Month.Year}")" data-enhance-nav="false"><Icon Name="download" /> Download workbook</a>
+        }
+    </div>
+</div>
+<div class="fields" style="margin-bottom:16px">
+    <label>Month<input type="month" value="@first.ToString("yyyy-MM")" @onchange="ChooseMonth" /></label>
+    @if (Me.Access is "Manager" or "Administrator")
+    {
+        <label>Unit
+            <select @bind="unitChoice">
+                @foreach (var item in S.Units.Where(u => u.Active || u.Id == Me.UnitId))
+                { <option value="@item.Id">@item.Name</option> }
+            </select>
+        </label>
+    }
+</div>
+<section class="panel team-sheet">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    @foreach (var day in days)
+                    {
+                        <th class="@(day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? "weekend" : "")">
+                            <small>@day.ToString("ddd")</small><b>@day.Day</b>
+                        </th>
+                    }
+                    <th class="total">Abs</th>
+                    <th class="total">Leave</th>
+                    <th class="total">Sick</th>
+                    <th class="total">Other</th>
+                    <th class="total">WFH</th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var person in people)
+            {
+                var marks = days.Select(day => LeaveCodes.Cell(S, person, day)).ToArray();
+                <tr>
+                    <th scope="row">@person.Name</th>
+                    @for (int i = 0; i < days.Length; i++)
+                    {
+                        var mark = marks[i];
+                        <td class="code @CodeClass(mark)">@mark</td>
+                    }
+                    <td>@marks.Count(c => c is "L" or "L1" or "L2" or "S" or "S1" or "S2" or "P" or "C" or "T" or "W").ToString()</td>
+                    <td>@Weight(marks, "L")</td>
+                    <td>@Weight(marks, "S")</td>
+                    <td>@(marks.Count(c => c is "P" or "C" or "T"))</td>
+                    <td>@marks.Count(c => c == "W")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    @{
+        var occasions = people.SelectMany(person => days.Select(day => (person, day, mark: LeaveCodes.Cell(S, person, day)))
+            .Where(x => x.mark is "B" or "A")).ToList();
+    }
+    @if (occasions.Count > 0)
+    {
+        <div class="stack" style="margin-top:14px">
+            <h2>Birthdays and work anniversaries</h2>
+            @foreach (var item in occasions)
+            {
+                <div>@item.day.ToString("ddd d MMM") · @item.person.Name · @(item.mark == "B" ? "Birthday" : "Work anniversary")</div>
+            }
+        </div>
+    }
+    <div class="cal-legend" style="margin-top:14px">
+        <span class="tag">L annual</span><span class="tag">L1 morning</span><span class="tag">L2 afternoon</span>
+        <span class="tag">S sick</span><span class="tag">P parental</span><span class="tag">C compassionate</span>
+        <span class="tag">T education</span><span class="tag WFH">W home</span><span class="tag">H holiday</span>
+        <span class="tag">A anniversary</span><span class="tag">B birthday</span>
+    </div>
+</section>
+@code {
+    private DateOnly? month;
+    private string? unitChoice;
+    private DateOnly Month => month ?? new DateOnly(S.Today.Year, S.Today.Month, 1);
+    private string UnitId => Me.Access is "Manager" or "Administrator" ? unitChoice ?? Me.UnitId : Me.UnitId;
+    private void Move(int delta) => month = Month.AddMonths(delta);
+    private void ChooseMonth(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value + "-01", out var value)) month = value;
+    }
+    private static string Weight(string[] codes, string prefix) =>
+        (codes.Count(c => c == prefix) + 0.5m * codes.Count(c => c == prefix + "1" || c == prefix + "2")).ToString("0.##");
+    private static string CodeClass(string code) => code switch
+    {
+        "W" => "WFH", "H" => "Off", "L" or "L1" or "L2" or "S" or "S1" or "S2" or "P" or "C" or "T" => "Away",
+        "A" or "B" => "Review", _ => ""
+    };
+}

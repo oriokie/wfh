@@ -56,11 +56,32 @@ Set `EMAIL_SIGN_IN=false` to allow Microsoft accounts only. Give an administrato
 
 ## Update
 
+The running container cannot rebuild itself. Install the host updater once:
+
 ```sh
-cd /home/oriokie/apps/workforce && git pull && bash deploy/install.sh
+cd /home/oriokie/apps/workforce
+bash deploy/install-updater.sh
+docker compose -f deploy/docker-compose.yml up -d
 ```
 
-The database script runs only on first install. A later release that changes the schema will need its own migration first.
+An administrator then opens **Settings → Update app**. The app writes a request file into `deploy/var/update`, which is mounted at `/updates`. A systemd path unit runs `deploy/update-app.sh`, which:
+
+1. `git pull --ff-only` in `/home/oriokie/apps/workforce`
+2. Builds `deploy/Dockerfile` locally, because this server cannot pull the private GHCR image
+3. Tags the new image `ghcr.io/oriokie/wfh:latest` and keeps the previous image as `ghcr.io/oriokie/wfh:rollback`
+4. Runs `docker compose up -d` in `deploy/`
+
+The updater never edits `deploy/.env` or the untracked `deploy/docker-compose.override.yml`. The settings page shows the running git SHA, whether `main` has moved, the last result and a log tail, and it can roll back to the previous image.
+
+Startup adds any new columns to the existing MariaDB database. The first-install SQL script is only for an empty volume.
+
+Manual update, if the button is unavailable:
+
+```sh
+cd /home/oriokie/apps/workforce && git pull --ff-only && bash deploy/update-app.sh
+```
+
+Write `{"action":"update"}` to `deploy/var/update/request.json` first if you run the script by hand.
 
 ## Back up
 
