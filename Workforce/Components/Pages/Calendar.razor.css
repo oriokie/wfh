@@ -36,7 +36,13 @@
 .Other { background:#f3e8fa; color:#643087; }
 .Holiday { background:#e8eef2; color:#334155; }
 .Off { background:#eff1f5; color:#536170; }
-.Review { background:#f3e8fa; color:#643087; }
+.Review, .Pending { background:#fff7ed; color:#9a3412; border:1px dashed #c2410c; }
+.cal-apply { position:sticky; bottom:0; z-index:3; }
+.cal-checks { margin:.4rem 0 .8rem; padding-left:1.1rem; }
+.cal-ok { color:#12634c; font-weight:650; }
+@media (max-width:640px) {
+    .cal-apply { position:fixed; left:0; right:0; bottom:0; max-height:72vh; overflow:auto; border-radius:16px 16px 0 0; margin:0; }
+}
 .cal-board {
     display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; margin-bottom:14px;
 }

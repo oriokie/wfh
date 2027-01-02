@@ -59,7 +59,14 @@ public static class Seed
             p.HiredOn=new DateOnly(2018+(i%5), ((i%12)+1), Math.Min(28, 5+i));
             s.People.Add(p);
             if(!p.Admin)foreach(var year in new[]{utc.Year,utc.Year+1})
+            {
                 s.Accounts.Add(new(){PersonId=id,LeaveType="Example leave",Year=year,Days=15,AsOf=s.Today});
+                s.Accounts.Add(new(){PersonId=id,LeaveType=LeaveCodes.Annual,Year=year,Days=28,Allowance=28,AsOf=s.Today});
+                s.Accounts.Add(new(){PersonId=id,LeaveType=LeaveCodes.Sick,Year=year,Days=0,Uncapped=true,AsOf=s.Today});
+                s.Accounts.Add(new(){PersonId=id,LeaveType=LeaveCodes.Education,Year=year,Days=0,Uncapped=true,AsOf=s.Today});
+                s.Accounts.Add(new(){PersonId=id,LeaveType=LeaveCodes.Parental,Year=year,Days=0,Uncapped=true,AsOf=s.Today});
+                s.Accounts.Add(new(){PersonId=id,LeaveType=LeaveCodes.Compassionate,Year=year,Days=0,Uncapped=true,AsOf=s.Today});
+            }
         }
         s.Me=s.Person("maya");
         foreach(var unit in s.Units)

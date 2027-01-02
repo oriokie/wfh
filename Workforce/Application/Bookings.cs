@@ -8,7 +8,8 @@ public sealed record PlanInput(
     string? ReplacesId = null,
     bool Exception = false,
     string Reason = "",
-    string Portion = "Full");
+    string Portion = "Full",
+    bool RequireReview = false);
 
 /// <summary>A preview is advisory. Save, promotion and review each repeat the checks on a fresh snapshot.</summary>
 public sealed record BookingCheck(
@@ -124,7 +125,7 @@ public static class Bookings
             Portion = input.Wfh ? "Full" : LeaveCodes.NormalizePortion(input.Portion),
             ReplacesId = input.ReplacesId ?? "", Exception = input.Exception, Reason = input.Reason.Trim(),
             SubmittedAt = s.Now, PolicyVersion = s.Policy.Version, HistoryWeeks = s.Policy.HistoryWeeks,
-            ReviewRequired = input.Exception || !input.Wfh && s.Policy.LeaveReview
+            ReviewRequired = input.RequireReview || input.Exception || !input.Wfh && s.Policy.LeaveReview
         };
         if (input.Start < s.Today || input.End < input.Start || input.Wfh && input.Start != input.End)
             return r;
@@ -263,7 +264,8 @@ public static class Bookings
             if (replay.Start != input.Start || replay.End != input.End || (replay.Kind == "WFH") != input.Wfh ||
                 replay.LeaveType != (input.Wfh ? "" : input.LeaveType) || replay.ReplacesId != (input.ReplacesId ?? "")
                 || replay.Portion != (input.Wfh ? "Full" : LeaveCodes.NormalizePortion(input.Portion))
-                || replay.Exception != input.Exception || replay.Reason != input.Reason.Trim() || replay.QueueConsent != joinQueue)
+                || replay.Exception != input.Exception || replay.ReviewRequired != (input.RequireReview || input.Exception || !input.Wfh && s.Policy.LeaveReview)
+                || replay.Reason != input.Reason.Trim() || replay.QueueConsent != joinQueue)
                 throw new RuleException("This receipt belongs to an earlier request. Reload and try again.");
             return replay;
         }

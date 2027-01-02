@@ -15,6 +15,7 @@ public static class LeaveCodes
 
     public static string Tone(Request request)
     {
+        if (request.Status is "Pending review" or "Change requested") return "Pending";
         if (request.Kind == "WFH") return "WFH";
         if (request.HalfDay) return "Half";
         return Canonical(request.LeaveType) switch
@@ -34,6 +35,7 @@ public static class LeaveCodes
         "Education" => "Education",
         "Other" => "Other leave",
         "Holiday" => "Public holiday",
+        "Pending" => "Pending approval",
         _ => "Annual leave"
     };
 

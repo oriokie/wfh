@@ -154,6 +154,75 @@ public class LeaveTests
     }
 
     [Fact]
+    public void CalendarApplicationWaitsForManagerApproval()
+    {
+        var s = Fixture();
+        s.People.Add(new Person { Id = "boss", Name = "Bo Manager", UnitId = "C", Access = "Supervisor", Subject = "boss" });
+        var day = new DateOnly(2030, 3, 11);
+        var request = Bookings.Submit(s, new(false, day, day, "Annual leave", RequireReview: true));
+        Assert.Equal("Pending review", request.Status);
+        Assert.Equal("Pending", LeaveCodes.Tone(request));
+        s.Me = s.Person("boss");
+        Bookings.Review(s, request.Id, true, "Cover is in place.");
+        Assert.Equal("Confirmed", s.Requests.Single(r => r.Id == request.Id).Status);
+    }
+
+    [Fact]
+    public void LeaveScheduleFormulasRecalculateInLibreOffice()
+    {
+        var s = Fixture();
+        s.Now = new DateTime(2027, 1, 6, 8, 0, 0);
+        s.Accounts.Single().Year = 2027;
+        s.Me = s.Person("admin");
+        s.Requests.Add(new Request
+        {
+            PersonId = "ann", Kind = "Leave", LeaveType = "Annual leave", Portion = "Morning",
+            Start = new DateOnly(2027, 1, 12), End = new DateOnly(2027, 1, 12),
+            Dates = [new DateOnly(2027, 1, 12)], Status = "Planned"
+        });
+        var bytes = LeaveScheduleExport.Write(s, 2027);
+        using (var book = new XLWorkbook(new MemoryStream(bytes)))
+        {
+            var january = book.Worksheet("January");
+            var mayaRow = january.CellsUsed().First(c => c.GetString() == "Ann Cole").Address.RowNumber;
+            Assert.Contains("COUNTIF", january.Cell(mayaRow, 34).FormulaA1);
+            Assert.Contains("/2", january.Cell(mayaRow, 35).FormulaA1);
+            Assert.True(january.Protection.IsProtected);
+            Assert.False(january.Cell(mayaRow, 14).Style.Protection.Locked);
+            var yearly = book.Worksheet("Yearly Total");
+            Assert.Contains("January", yearly.Cell(4, 4).FormulaA1);
+            Assert.Equal("E4+F4-D4", yearly.Cell(4, 7).FormulaA1.Replace(" ", ""));
+            Assert.False(yearly.Cell(4, 5).Style.Protection.Locked);
+            Assert.False(yearly.Cell(4, 6).Style.Protection.Locked);
+            Assert.True(yearly.Cell(4, 7).Style.Protection.Locked);
+            Assert.Contains(january.DataValidations, v => v.AllowedValues == XLAllowedValues.List);
+        }
+        var dir = Path.Combine(Path.GetTempPath(), "wfh-leave-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var source = Path.Combine(dir, "leave.xlsx");
+        File.WriteAllBytes(source, bytes);
+        var soffice = new[] { "/usr/bin/soffice", "/usr/bin/libreoffice" }.FirstOrDefault(File.Exists)
+            ?? throw new InvalidOperationException("LibreOffice is required to recalculate the leave workbook.");
+        var start = new System.Diagnostics.ProcessStartInfo(soffice, $"--headless --calc --convert-to xlsx --outdir \"{dir}\" \"{source}\"")
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        process.WaitForExit(120000);
+        Assert.Equal(0, process.ExitCode);
+        var converted = Directory.GetFiles(dir, "*.xlsx").OrderByDescending(File.GetLastWriteTimeUtc).First();
+        using var recalculated = new XLWorkbook(converted);
+        var sheet = recalculated.Worksheet("January");
+        var row = sheet.CellsUsed().First(c => c.GetString() == "Ann Cole").Address.RowNumber;
+        Assert.Equal(0.5, sheet.Cell(row, 35).GetDouble());
+        var total = recalculated.Worksheet("Yearly Total");
+        var yearRow = total.CellsUsed().First(c => c.GetString() == "Ann Cole").Address.RowNumber;
+        Assert.Equal(0.5, total.Cell(yearRow, 4).GetDouble());
+        Assert.Equal(total.Cell(yearRow, 5).GetDouble() + total.Cell(yearRow, 6).GetDouble() - 0.5, total.Cell(yearRow, 7).GetDouble());
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
     public void EmployeeCannotImportOrLoadHolidays()
     {
         var s = Fixture();

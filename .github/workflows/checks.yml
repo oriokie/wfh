@@ -10,12 +10,14 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Install LibreOffice
+        run: sudo apt-get update && sudo apt-get install -y libreoffice-calc-nogui
       - name: Compile
         run: dotnet build Wfh.slnx --configuration Release
       - name: Test local provider and solver
