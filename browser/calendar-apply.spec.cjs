@@ -6,10 +6,8 @@ function nextWeekday(offset) {
   while (date.getUTCDay() === 0 || date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() + 1);
   return date.toISOString().slice(0, 10);
 }
-function dayButton(day) {
-  const date = new Date(day + 'T00:00:00Z');
-  const label = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  return new RegExp(label);
+function dayButton(page, day) {
+  return page.locator('.cal-date[data-date="' + day + '"], .cal-board-day [data-date="' + day + '"]').first();
 }
 
 async function profile(page, id) {
@@ -26,7 +24,7 @@ test('apply from the calendar, show pending, cancel, and let a manager approve',
   test.setTimeout(90000);
   const day = nextWeekday(10);
   await page.goto('/calendar?date=' + day + '&view=month&unit=clearing');
-  await page.getByRole('button', { name: dayButton(day) }).click();
+  await dayButton(page, day).click();
   await expect(page.getByRole('heading', { name: 'Apply from the calendar' })).toBeVisible();
   await expect(page.getByText(/Balance:/)).toBeVisible();
   await page.getByRole('button', { name: 'Submit for manager approval' }).click();
@@ -36,13 +34,13 @@ test('apply from the calendar, show pending, cancel, and let a manager approve',
   await expect(page.getByText('Request cancelled.')).toBeVisible();
 
   await page.goto('/calendar?date=' + day + '&view=week');
-  await page.locator('.cal-board-day').filter({ hasText: String(Number(day.slice(8))) }).getByRole('button').first().click();
+  await dayButton(page, day).click();
   await page.getByRole('button', { name: 'Submit for manager approval' }).click();
   await expect(page.getByText('Submitted for manager approval.')).toBeVisible();
 
   await profile(page, 'ali');
   await page.goto('/calendar?date=' + day + '&view=month&unit=clearing');
-  await page.getByRole('button', { name: dayButton(day) }).click();
+  await dayButton(page, day).click();
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Request approved.')).toBeVisible();
 });

@@ -251,7 +251,7 @@
             @foreach (var d in days)
             {
                 <article class="cal-board-day @(d.Date==S.Today ? "today" : "")">
-                    <button class="cal-dayhead @DayClass(d)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
+                    <button class="cal-dayhead @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
                         @d.Date.ToString("ddd") <b>@d.Date.Day</b>
                     </button>
                     @if (S.Rule(unit, d.Date)?.Closed == true)
@@ -277,7 +277,7 @@
                     @foreach(var d in days)
                     {
                         <th scope="col">
-                            <button class="cal-dayhead @DayClass(d)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
+                            <button class="cal-dayhead @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd">
                                 @d.Date.ToString("ddd") <b>@d.Date.Day</b>
                             </button>
                         </th>
@@ -325,7 +325,7 @@
             @for(int i=0;i<days[0].Date.DayNumber%7;i++){ <div class="cal-out"></div> }
             @foreach(var d in days)
             {
-                <button class="cal-date @DayClass(d)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd" aria-label="@DayText(d)">
+                <button class="cal-date @DayClass(d)" data-date="@Iso(d.Date)" @onclick="e => Pick(d.Date, e)" @onpointerdown="() => DragStart(d.Date)" @onpointerenter="() => DragOver(d.Date)" @onpointerup="DragEnd" aria-label="@DayText(d)">
                     <span class="cal-number">@d.Date.Day</span>
                     <span class="cal-badges">
                         @if (S.Rule(unit, d.Date)?.Closed == true)
@@ -448,6 +448,7 @@
         lastRevision=S.Revision;
         return shown;
     }
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private static string Initials(string name) => string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(n=>n[0]));
     private static string DateSpan(DateOnly a,DateOnly b) => $"{a:d MMM yyyy} – {b:d MMM yyyy}";
     private string Caption(CalendarSnapshot d) => view switch {
