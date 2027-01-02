@@ -2,7 +2,11 @@ using ClosedXML.Excel;
 
 namespace Workforce;
 
-public sealed record ImportReport(int PeopleAdded, int AccountsUpdated, int BookingsAdded, int HolidaysAdded, int OccasionsUpdated, IReadOnlyList<string> Notes);
+public sealed record ImportReport(int PeopleAdded, int PeopleMatched, int AccountsUpdated, int BookingsAdded, int BookingsUpdated, int BookingsSkipped, int HolidaysAdded, int HolidaysSkipped, int OccasionsUpdated, IReadOnlyList<string> Notes)
+{
+    public string Summary =>
+        $"{PeopleAdded} people added, {PeopleMatched} matched, {AccountsUpdated} accounts, {BookingsAdded} bookings added, {BookingsUpdated} updated, {BookingsSkipped} unchanged, {HolidaysAdded} holidays added, {HolidaysSkipped} already present, {OccasionsUpdated} birthdays or anniversaries.";
+}
 
 /// <summary>Reads the Clearing and Item Processing yearly leave workbook. The file is never stored.</summary>
 public static class LeaveImport
@@ -10,15 +14,18 @@ public static class LeaveImport
     private static readonly string[] Months =
         ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
-    public static ImportReport Apply(State s, Stream workbook, string unitId, string reason)
+    public static ImportReport Preview(State s, Stream workbook, string unitId) =>
+        Apply(Clone(s), workbook, unitId, "Preview", dryRun: true);
+
+    public static ImportReport Apply(State s, Stream workbook, string unitId, string reason, bool dryRun = false)
     {
         if (!s.Me.Admin) throw new RuleException("Administrator access is required.");
-        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 300)
+        if (!dryRun && (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 300))
             throw new RuleException("Give the change reason or reconciliation reference, up to 300 characters.");
         s.Unit(unitId);
         using var book = new XLWorkbook(workbook);
         var notes = new List<string>();
-        int peopleAdded = 0, accounts = 0, bookings = 0, holidays = 0, occasions = 0;
+        int peopleAdded = 0, peopleMatched = 0, accounts = 0, bookings = 0, bookingsUpdated = 0, bookingsSkipped = 0, holidays = 0, holidaysSkipped = 0, occasions = 0;
         var year = YearOf(book) ?? s.Today.Year;
         var names = new Dictionary<string, Person>(StringComparer.OrdinalIgnoreCase);
 
@@ -31,7 +38,7 @@ public static class LeaveImport
             if (days.Count == 0) { notes.Add($"{monthName}: no day columns found."); continue; }
             foreach (var row in EmployeeRows(sheet))
             {
-                var person = EnsurePerson(s, names, row.Name, unitId, ref peopleAdded);
+                var person = EnsurePerson(s, names, row.Name, unitId, ref peopleAdded, ref peopleMatched);
                 foreach (var (column, dayNumber) in days)
                 {
                     DateOnly date;
@@ -42,7 +49,8 @@ public static class LeaveImport
                     switch (kind)
                     {
                         case "Holiday":
-                            holidays += EnsureHoliday(s, date, "Public holiday");
+                            if (EnsureHoliday(s, date, "Public holiday") == 1) holidays++;
+                            else holidaysSkipped++;
                             break;
                         case "Birthday":
                             if (person.Birthday is null || person.Birthday.Value.Month != month || person.Birthday.Value.Day != dayNumber)
@@ -60,7 +68,12 @@ public static class LeaveImport
                             break;
                         case "WFH":
                         case "Leave":
-                            bookings += EnsureBooking(s, person, date, kind, leaveType, portion, notes);
+                            switch (EnsureBooking(s, person, date, kind, leaveType, portion, notes))
+                            {
+                                case 1: bookings++; break;
+                                case 2: bookingsUpdated++; break;
+                                default: bookingsSkipped++; break;
+                            }
                             break;
                     }
                 }
@@ -72,7 +85,7 @@ public static class LeaveImport
         {
             foreach (var row in SummaryRows(summary))
             {
-                var person = EnsurePerson(s, names, row.Name, unitId, ref peopleAdded);
+                var person = EnsurePerson(s, names, row.Name, unitId, ref peopleAdded, ref peopleMatched);
                 accounts += UpsertAnnual(s, person, year, row.Allowance, row.CarriedForward);
                 EnsureTracked(s, person, year, LeaveCodes.Sick);
                 EnsureTracked(s, person, year, LeaveCodes.Parental);
@@ -84,18 +97,33 @@ public static class LeaveImport
         {
             foreach (var person in names.Values)
             {
-                accounts += UpsertAnnual(s, person, year, 28, 0);
+                if (!s.Accounts.Any(a => a.PersonId == person.Id && a.Year == year && LeaveCodes.Canonical(a.LeaveType) == LeaveCodes.Annual))
+                    accounts += UpsertAnnual(s, person, year, 28, 0);
                 foreach (var type in LeaveCodes.TrackedTypes.Skip(1)) EnsureTracked(s, person, year, type);
             }
         }
 
         foreach (var holiday in KenyaHolidays.ForYear(year))
-            holidays += EnsureHoliday(s, holiday.Date, holiday.Name);
+        {
+            if (EnsureHoliday(s, holiday.Date, holiday.Name) == 1) holidays++;
+            else holidaysSkipped++;
+        }
 
-        s.Audit("Leave workbook imported",
-            $"{year} · {peopleAdded} people · {accounts} accounts · {bookings} bookings · {holidays} holidays · {reason.Trim()}");
-        return new(peopleAdded, accounts, bookings, holidays, occasions, notes);
+        if (!dryRun)
+            s.Audit("Leave workbook imported",
+                $"{year} · {peopleAdded} people · {accounts} accounts · {bookings} bookings · {holidays} holidays · {reason.Trim()}");
+        return new(peopleAdded, peopleMatched, accounts, bookings, bookingsUpdated, bookingsSkipped, holidays, holidaysSkipped, occasions, notes);
     }
+
+    private static State Clone(State s) => new()
+    {
+        Policy = Administration.Copy(s.Policy), Me = s.Me, Now = s.Now, UtcNow = s.UtcNow,
+        Units = s.Units.Select(Administration.Copy).ToList(),
+        People = s.People.Select(Administration.Copy).ToList(),
+        Rules = s.Rules.Select(Administration.Copy).ToList(),
+        Accounts = s.Accounts.Select(Administration.Copy).ToList(),
+        Requests = s.Requests.Select(Administration.Copy).ToList()
+    };
 
     public static byte[] SummaryWorkbook(State s, int year, string unitId = "")
     {
@@ -233,14 +261,15 @@ public static class LeaveImport
         return decimal.TryParse(cell.GetFormattedString(), out var parsed) ? parsed : fallback;
     }
 
-    private static Person EnsurePerson(State s, Dictionary<string, Person> names, string name, string unitId, ref int added)
+    public static string NormalizeName(string name) =>
+        string.Join(" ", name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static Person EnsurePerson(State s, Dictionary<string, Person> names, string name, string unitId, ref int added, ref int matched)
     {
-        var key = string.Join(" ", name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var key = NormalizeName(name);
         if (names.TryGetValue(key, out var known)) return known;
-        var existing = s.People.FirstOrDefault(p =>
-            string.Join(" ", p.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                .Equals(key, StringComparison.OrdinalIgnoreCase));
-        if (existing != null) { names[key] = existing; return existing; }
+        var existing = s.People.FirstOrDefault(p => NormalizeName(p.Name).Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (existing != null) { names[key] = existing; matched++; return existing; }
         var person = new Person
         {
             Name = key, UnitId = unitId, Subject = Person.NewLocalSubject(), Access = "Employee",
@@ -263,6 +292,8 @@ public static class LeaveImport
                 PersonId = person.Id, LeaveType = LeaveCodes.Annual, Year = year, AsOf = s.Today
             });
         }
+        if (account.Allowance == allowance && account.CarriedForward == carried && account.Days == allowance + carried)
+            return 0;
         account.Allowance = allowance;
         account.CarriedForward = carried;
         account.Days = allowance + carried;
@@ -295,21 +326,49 @@ public static class LeaveImport
 
     private static int EnsureBooking(State s, Person person, DateOnly date, string kind, string leaveType, string portion, List<string> notes)
     {
-        if (s.Requests.Any(r => r.PersonId == person.Id && r.Holds && r.Dates.Contains(date))) return 0;
-        if (!s.Working(person, date) && s.Rule(person.UnitId, date)?.Closed != true)
+        if (s.Rule(person.UnitId, date)?.Closed == true) return 0;
+        if (kind == "Leave" && !LeaveCodes.Weekday(date)) return 0;
+        var existing = s.Requests.FirstOrDefault(r => r.PersonId == person.Id && r.Holds && r.Dates.Contains(date));
+        if (existing != null)
+        {
+            var same = existing.Kind == kind &&
+                (kind == "WFH" || LeaveCodes.Canonical(existing.LeaveType) == LeaveCodes.Canonical(leaveType) &&
+                    LeaveCodes.NormalizePortion(existing.Portion) == portion);
+            if (same) return 0;
+            SplitDay(s, existing, date);
+            AddBooking(s, person, date, kind, leaveType, portion);
+            return 2;
+        }
+        if (kind == "Leave" ? !s.LeaveDay(person, date) : !s.Working(person, date))
         {
             notes.Add($"{person.Name} · {date:d MMM yyyy} is outside the working calendar.");
             return 0;
         }
-        if (s.Rule(person.UnitId, date)?.Closed == true) return 0;
-        var request = new Request
+        AddBooking(s, person, date, kind, leaveType, portion);
+        return 1;
+    }
+
+    private static void SplitDay(State s, Request existing, DateOnly date)
+    {
+        existing.Dates = existing.Dates.Where(d => d != date).ToList();
+        if (existing.Dates.Count == 0)
+        {
+            existing.Status = "Cancelled";
+            existing.ClosedAt = s.Now;
+            return;
+        }
+        existing.Start = existing.Dates.Min();
+        existing.End = existing.Dates.Max();
+    }
+
+    private static void AddBooking(State s, Person person, DateOnly date, string kind, string leaveType, string portion)
+    {
+        s.Requests.Add(new Request
         {
             PersonId = person.Id, Kind = kind, LeaveType = kind == "WFH" ? "" : leaveType, Portion = portion,
             Start = date, End = date, Dates = [date], Status = kind == "WFH" ? "Confirmed" : "Planned",
             Sequence = ++s.Policy.NextSequence, SubmittedAt = s.Now, AllocatedAt = s.Now,
             PolicyVersion = s.Policy.Version, Resolution = "Imported from the leave workbook."
-        };
-        s.Requests.Add(request);
-        return 1;
+        });
     }
 }

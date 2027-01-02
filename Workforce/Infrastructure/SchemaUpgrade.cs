@@ -17,12 +17,27 @@ public static class SchemaUpgrade
         await AddColumn(db, sqlite, maria, "Accounts", "CarriedForward", Decimal(sqlite, maria) + " NOT NULL DEFAULT 0");
         await AddColumn(db, sqlite, maria, "Accounts", "Uncapped", Bit(sqlite, maria) + " NOT NULL DEFAULT 0");
         await AddColumn(db, sqlite, maria, "Requests", "Portion", Text(sqlite, maria, 16) + " NOT NULL DEFAULT 'Full'");
+        await Backfill(db, sqlite, maria);
     }
 
-    private static string Decimal(bool sqlite, bool maria) => sqlite ? "TEXT" : maria ? "decimal(10,2)" : "decimal(10,2)";
+    private static string Decimal(bool sqlite, bool maria) => sqlite ? "TEXT" : "decimal(10,2)";
     private static string Bit(bool sqlite, bool maria) => sqlite ? "INTEGER" : maria ? "tinyint(1)" : "bit";
     private static string Text(bool sqlite, bool maria, int length) =>
         sqlite ? "TEXT" : maria ? $"varchar({length})" : $"nvarchar({length})";
+
+    private static async Task Backfill(WorkforceDb db, bool sqlite, bool maria)
+    {
+        await db.Database.ExecuteSqlRawAsync(sqlite
+            ? "UPDATE Accounts SET Allowance = Days WHERE Allowance = 0 AND Days > 0"
+            : maria
+                ? "UPDATE `Accounts` SET `Allowance` = `Days` WHERE `Allowance` = 0 AND `Days` > 0"
+                : "UPDATE [Accounts] SET [Allowance] = [Days] WHERE [Allowance] = 0 AND [Days] > 0");
+        await db.Database.ExecuteSqlRawAsync(sqlite
+            ? "UPDATE Requests SET Portion = 'Full' WHERE Portion IS NULL OR Portion = ''"
+            : maria
+                ? "UPDATE `Requests` SET `Portion` = 'Full' WHERE `Portion` IS NULL OR `Portion` = ''"
+                : "UPDATE [Requests] SET [Portion] = 'Full' WHERE [Portion] IS NULL OR [Portion] = ''");
+    }
 
     private static async Task<bool> TableExists(WorkforceDb db, string table)
     {

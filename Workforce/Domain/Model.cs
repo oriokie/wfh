@@ -159,7 +159,7 @@ public class Request : Entity
     [NotMapped] public bool Holds => Status is "Planned" or "Confirmed" or "Pending review";
     [NotMapped] public bool HalfDay => Portion is "Morning" or "Afternoon";
     [NotMapped] public decimal DayWeight => HalfDay ? 0.5m : 1m;
-    public decimal DaysIn(int year) => Dates.Count(date => date.Year == year) * DayWeight;
+    public decimal DaysIn(int year) => Dates.Count(date => date.Year == year && (Kind != "Leave" || LeaveCodes.Weekday(date))) * DayWeight;
 }
 public class Notice : Entity
 {

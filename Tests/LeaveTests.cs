@@ -97,6 +97,63 @@ public class LeaveTests
     }
 
     [Fact]
+    public void LeaveIgnoresWeekendsAndImportIsIdempotent()
+    {
+        var s = Fixture();
+        s.Me = s.Person("ann");
+        var friday = new DateOnly(2030, 3, 8);
+        var monday = new DateOnly(2030, 3, 11);
+        Bookings.Submit(s, new(false, friday, monday, "Annual leave"));
+        var leave = s.Requests.Single(r => r.Kind == "Leave");
+        Assert.DoesNotContain(leave.Dates, d => d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
+        Assert.Equal(2, leave.DaysIn(2030));
+
+        s.Me = s.Person("admin");
+        using var book = new XLWorkbook();
+        var january = book.AddWorksheet("January");
+        january.Cell(1, 2).Value = 2030;
+        january.Cell(4, 3).Value = 4;
+        january.Cell(4, 4).Value = 5;
+        january.Cell(6, 2).Value = "Ann Cole";
+        january.Cell(6, 3).Value = "L";
+        january.Cell(6, 4).Value = "L";
+        using var first = new MemoryStream();
+        book.SaveAs(first);
+        first.Position = 0;
+        var preview = LeaveImport.Preview(s, first, "C");
+        Assert.Equal(0, preview.PeopleAdded);
+        first.Position = 0;
+        LeaveImport.Apply(s, first, "C", "First import");
+        var count = s.Requests.Count;
+        first.Position = 0;
+        var again = LeaveImport.Apply(s, first, "C", "Second import");
+        Assert.Equal(count, s.Requests.Count);
+        Assert.Equal(0, again.BookingsAdded);
+        Assert.True(again.BookingsSkipped > 0);
+        Assert.DoesNotContain(s.Requests.Where(r => r.Kind == "Leave").SelectMany(r => r.Dates),
+            d => d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
+    }
+
+    [Fact]
+    public void LeaveScheduleWorkbookUsesSyntheticNamesAndMonthSheets()
+    {
+        var s = Seed.Example(new DateTime(2027, 1, 6, 8, 0, 0, DateTimeKind.Utc));
+        s.Me = s.Person("lee");
+        var bytes = LeaveScheduleExport.Write(s, 2027);
+        using var book = new XLWorkbook(new MemoryStream(bytes));
+        Assert.Equal(13, book.Worksheets.Count);
+        var january = book.Worksheet("January");
+        Assert.Equal("January", january.Cell(1, 2).GetString());
+        Assert.Contains("Manager", january.Cell(5, 2).GetString() + january.Cell(8, 2).GetString() + january.CellsUsed().Select(c => c.GetString()).First(v => v.StartsWith("Manager")));
+        Assert.Contains(january.CellsUsed().Select(c => c.GetString()), v => v == "Maya Cole");
+        Assert.DoesNotContain(january.CellsUsed().Select(c => c.GetString()), v => v.Contains("Orioki", StringComparison.OrdinalIgnoreCase));
+        var yearly = book.Worksheet("Yearly Total");
+        Assert.Contains("Allowance", yearly.Cell(3, 5).GetString());
+        s.Me = s.Person("maya");
+        Assert.Throws<RuleException>(() => LeaveScheduleExport.Write(s, 2027));
+    }
+
+    [Fact]
     public void EmployeeCannotImportOrLoadHolidays()
     {
         var s = Fixture();

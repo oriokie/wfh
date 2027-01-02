@@ -44,6 +44,7 @@ public class State
         return rule?.Closed!=true && (rule?.Open==true || day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) || People.Any(p=>p.Active && p.UnitId==unit && p.WorkDays.Contains((int)day.DayOfWeek)));
     }
     public bool Working(Person p, DateOnly day) => p.Active && p.WorkDays.Count>0 && Open(p.UnitId,day) && (p.WorkDays.Contains((int)day.DayOfWeek) || Rule(p.UnitId,day)?.Open==true);
+    public bool LeaveDay(Person p, DateOnly day) => LeaveCodes.Weekday(day) && Working(p, day);
     public string Status(Person p, DateOnly day) => Requests.FirstOrDefault(r=>r.PersonId==p.Id && r.Holds && r.Dates.Contains(day)) is {} r ? r.Kind=="WFH" ? "WFH" : "Away" : Working(p,day) ? "Office" : "Off";
     public void Audit(string action,string detail) => History.Add(new(){Actor=Me.Id,Action=action,Detail=detail,At=UtcNow,Version=Policy.Version});
     public void Notify(string personId,string text) => Notices.Add(new(){PersonId=personId,Text=text,At=UtcNow});

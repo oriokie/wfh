@@ -15,7 +15,7 @@
         <label>Year<input type="number" min="2000" max="2100" @bind="Year" /></label>
         @if (Me.Admin || Me.Access is "Manager" or "Supervisor")
         {
-            <a class="btn" href="@($"/leave-summary.xlsx?year={Year}")" data-enhance-nav="false"><Icon Name="download" /> Export summary</a>
+            <a class="btn" href="@($"/leave-schedule.xlsx?year={Year}")" data-enhance-nav="false"><Icon Name="download" /> Download leave schedule</a>
         }
     </div>
 </div>

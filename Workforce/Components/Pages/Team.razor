@@ -11,14 +11,18 @@
 <div class="page-head">
     <div>
         <div class="eyebrow">@S.Unit(unit).Name</div>
-        <h1>Team month sheet</h1>
-        <p class="muted">Same codes as the monthly leave workbook. Half-days use L1, L2, S1 and S2.</p>
+        <h1>Team sheet</h1>
+        <p class="muted">Monthly codes for leave, WFH, holidays, birthdays and anniversaries.</p>
     </div>
     <div class="actions">
         <button class="btn" @onclick="() => Move(-1)">Previous</button>
         <strong>@first.ToString("MMMM yyyy")</strong>
         <button class="btn" @onclick="() => Move(1)">Next</button>
         <a class="btn" href="/summary">Yearly summary</a>
+        @if (Me.Admin || Me.Access is "Manager" or "Supervisor")
+        {
+            <a class="btn" href="@($"/leave-schedule.xlsx?year={Month.Year}")" data-enhance-nav="false"><Icon Name="download" /> Download workbook</a>
+        }
     </div>
 </div>
 <div class="fields" style="margin-bottom:16px">
@@ -73,6 +77,20 @@
             </tbody>
         </table>
     </div>
+    @{
+        var occasions = people.SelectMany(person => days.Select(day => (person, day, mark: LeaveCodes.Cell(S, person, day)))
+            .Where(x => x.mark is "B" or "A")).ToList();
+    }
+    @if (occasions.Count > 0)
+    {
+        <div class="stack" style="margin-top:14px">
+            <h2>Birthdays and work anniversaries</h2>
+            @foreach (var item in occasions)
+            {
+                <div>@item.day.ToString("ddd d MMM") · @item.person.Name · @(item.mark == "B" ? "Birthday" : "Work anniversary")</div>
+            }
+        </div>
+    }
     <div class="cal-legend" style="margin-top:14px">
         <span class="tag">L annual</span><span class="tag">L1 morning</span><span class="tag">L2 afternoon</span>
         <span class="tag">S sick</span><span class="tag">P parental</span><span class="tag">C compassionate</span>

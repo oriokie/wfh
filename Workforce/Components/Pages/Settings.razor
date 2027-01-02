@@ -41,8 +41,47 @@ else
                     <label>Workbook<InputFile OnChange="ChooseWorkbook" accept=".xlsx" /></label>
                 </div>
                 <label>Change reason<input maxlength="300" @bind="importReason" placeholder="Source reference" /></label>
-                <button class="btn primary" disabled="@(workbookBytes == null || importBusy)" @onclick="ImportWorkbook">Import workbook</button>
+                <div class="actions">
+                    <button class="btn" disabled="@(workbookBytes == null || importBusy)" @onclick="PreviewWorkbook">Preview import</button>
+                    <button class="btn primary" disabled="@(workbookBytes == null || importBusy)" @onclick="ImportWorkbook">Import workbook</button>
+                </div>
                 @if (importNote != "") { <p role="status">@importNote</p> }
+            </section>
+        }
+        else if (area == "Invites")
+        {
+            <section class="panel stack">
+                <h2>Emails and sign-in links</h2>
+                <p class="muted">Replace placeholder addresses, save the real emails, then create one-time sign-in links. Workforce does not send email itself.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Employee</th><th>Email</th><th>Invite</th></tr></thead>
+                        <tbody>
+                        @foreach (var person in S.People.Where(p => p.Active && !p.Admin).OrderBy(p => p.Name))
+                        {
+                            <tr>
+                                <td>@person.Name</td>
+                                <td><input type="email" maxlength="254" value="@EmailDraft(person)" @onchange="e => SetEmailDraft(person.Id, e.Value?.ToString())" /></td>
+                                <td>@(BulkInvites.Placeholder(person.Email) ? "Placeholder" : person.Email == null ? "No email" : "Ready")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                <label>Change reason<input maxlength="300" @bind="inviteReason" /></label>
+                <div class="actions">
+                    <button class="btn primary" @onclick="SaveEmails">Save emails</button>
+                    @if (Mode.EmailSignIn)
+                    {
+                        <button class="btn" @onclick="CreateBulkLinks">Create sign-in links</button>
+                    }
+                </div>
+                @if (inviteLinks.Count > 0)
+                {
+                    <label>Copy these private links · each works once and expires in @EmailSignIn.LinkHours hours
+                        <textarea readonly rows="8">@string.Join('\n', inviteLinks)</textarea>
+                    </label>
+                }
             </section>
         }
         else if (area == "Holidays")
@@ -350,7 +389,7 @@ else
 }
 
 @code {
-    private static readonly string[] Sections = ["Planning rules","Units","People","Roles","Working calendar","Leave accounts","Leave import","Holidays","Update app","Audit history"];
+    private static readonly string[] Sections = ["Planning rules","Units","People","Roles","Working calendar","Leave accounts","Leave import","Invites","Holidays","Update app","Audit history"];
     private static readonly string[] AccessLevels = ["Employee","Supervisor","Manager","Administrator"];
     private static readonly string[] Zones = TimeZoneInfo.GetSystemTimeZones().Select(z => z.Id).Append("UTC").Distinct().Order().ToArray();
     private static readonly int[] Days = [1,2,3,4,5,6,0];
@@ -360,7 +399,9 @@ else
 
     [SupplyParameterFromQuery(Name = "area")] public string? AreaKey { get; set; }
     private string area = "Planning rules", reason = "", issue = "", link = "", impact = "", search = "", checkedInput = "";
-    private string importUnit = "", importReason = "", importNote = "", holidayReason = "Kenya public holidays";
+    private string importUnit = "", importReason = "", importNote = "", holidayReason = "Kenya public holidays", inviteReason = "Staff sign-in";
+    private Dictionary<string, string> emailDrafts = [];
+    private List<string> inviteLinks = [];
     private int holidayYear;
     private byte[]? workbookBytes;
     private bool importBusy;
@@ -439,7 +480,7 @@ else
     {
         area = name;
         if (area == "Planning rules") editing = Load(S.Policy);
-        else if (area is "Audit history" or "Leave import" or "Holidays" or "Update app")
+        else if (area is "Audit history" or "Leave import" or "Invites" or "Holidays" or "Update app")
         {
             if (area == "Update app") _ = LoadRemote();
         }
@@ -480,6 +521,15 @@ else
         await stream.CopyToAsync(memory);
         workbookBytes = memory.ToArray();
     }
+    private void PreviewWorkbook()
+    {
+        if (workbookBytes == null) return;
+        importBusy = true;
+        try { importNote = "Preview · " + LeaveImport.Preview(S, new MemoryStream(workbookBytes), importUnit).Summary; }
+        catch (RuleException ex) { Error = ex.Message; }
+        catch (Exception) { Error = "The workbook could not be read."; }
+        importBusy = false;
+    }
     private async Task ImportWorkbook()
     {
         if (workbookBytes == null) return;
@@ -489,8 +539,35 @@ else
         var why = importReason;
         ImportReport? report = null;
         if (await Save(s => report = LeaveImport.Apply(s, new MemoryStream(bytes), unit, why), "Workbook imported."))
-            importNote = report == null ? "Imported." : $"{report.PeopleAdded} people added, {report.AccountsUpdated} accounts, {report.BookingsAdded} day marks, {report.HolidaysAdded} holidays.";
+            importNote = report?.Summary ?? "Imported.";
         importBusy = false;
+    }
+    private string EmailDraft(Person person) => emailDrafts.TryGetValue(person.Id, out var value) ? value : person.Email ?? "";
+    private void SetEmailDraft(string id, string? value) => emailDrafts[id] = value ?? "";
+    private async Task SaveEmails()
+    {
+        var emails = S.People.Where(p => p.Active && !p.Admin).ToDictionary(p => p.Id, EmailDraft);
+        var why = inviteReason;
+        var changed = 0;
+        if (await Save(s => changed = BulkInvites.SaveEmails(s, emails, why), "Emails saved."))
+            Message = $"{changed} email address(es) updated.";
+    }
+    private async Task CreateBulkLinks()
+    {
+        Error = Message = "";
+        inviteLinks = [];
+        try
+        {
+            var signIn = Services.GetRequiredService<EmailSignIn>();
+            foreach (var person in S.People.Where(p => p.Active && p.Email != null && !BulkInvites.Placeholder(p.Email)))
+            {
+                var token = await signIn.CreateLink(User, person.Id);
+                inviteLinks.Add($"{person.Name} · {person.Email} · {Navigation.BaseUri}account/password?token={token}");
+            }
+            Message = inviteLinks.Count == 0 ? "Save a real email address before creating links." : $"{inviteLinks.Count} sign-in link(s) created.";
+        }
+        catch (RuleException ex) { Error = ex.Message; }
+        await Reload();
     }
     private async Task LoadHolidays()
     {

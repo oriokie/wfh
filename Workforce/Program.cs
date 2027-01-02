@@ -82,9 +82,16 @@ app.MapGet("/leave-summary.xlsx", async (HttpContext context, Store store) =>
     var state = await store.ReadAsync(context.User);
     if (!state.Me.Admin && state.Me.Access is not ("Manager" or "Supervisor")) return Results.Forbid();
     var year = int.TryParse(context.Request.Query["year"], out var value) ? value : state.Today.Year;
-    var unit = context.Request.Query["unit"].ToString();
-    var bytes = LeaveImport.SummaryWorkbook(state, year, unit);
-    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"leave-summary-{year}.xlsx");
+    var bytes = LeaveScheduleExport.Write(state, year);
+    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"leave-schedule-{year}.xlsx");
+});
+app.MapGet("/leave-schedule.xlsx", async (HttpContext context, Store store) =>
+{
+    if (context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+    var state = await store.ReadAsync(context.User);
+    var year = int.TryParse(context.Request.Query["year"], out var value) ? value : state.Today.Year;
+    var bytes = LeaveScheduleExport.Write(state, year);
+    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"leave-schedule-{year}.xlsx");
 });
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().Add(endpoint =>
 {

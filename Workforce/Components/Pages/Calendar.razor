@@ -13,8 +13,8 @@
     <div class="page-head">
         <div>
             <div class="eyebrow">@S.Unit(unit).Name</div>
-            <h1>Workforce calendar</h1>
-            <div class="muted">@data.Scope · @data.Zone · Revision @data.Revision</div>
+            <h1>Calendar</h1>
+            <div class="muted">Named leave and WFH for each day · @data.Scope · @data.Zone</div>
         </div>
         <div class="actions">
             <button @ref="downloadButton" class="btn" @onclick="OpenDownloads" aria-expanded="@((download) ? "true" : "false")">
@@ -189,15 +189,36 @@
             </div>
         </section>
     }
-    <div class="cal-legend">
-        @foreach (var item in CalendarFiles.Labels.Where((x,i)=>days.Any(d=>d.Counts[i]>0)))
+    <div class="cal-legend" aria-label="Colour legend">
+        @foreach (var tone in Legend)
         {
-            <span class="cal-chip @item">@item</span>
+            <span class="cal-chip @tone">@LeaveCodes.ToneLabel(tone)</span>
         }
-        <span class="muted">Away means planned time off. Review is a temporary hold.</span>
     </div>
     @if (view == Week)
     {
+        <section class="cal-board" aria-label="Week of named leave and WFH">
+            @foreach (var d in days)
+            {
+                <article class="cal-board-day @(d.Date==S.Today ? "today" : "")">
+                    <button class="cal-dayhead @DayClass(d)" @onclick="() => Inspect(d.Date)">
+                        @d.Date.ToString("ddd") <b>@d.Date.Day</b>
+                    </button>
+                    @if (S.Rule(unit, d.Date)?.Closed == true)
+                    {
+                        <span class="cal-chip Holiday">@((S.Rule(unit, d.Date)?.Name) ?? "Public holiday")</span>
+                    }
+                    @foreach (var item in Named(d.Date))
+                    {
+                        <span class="cal-chip @item.Tone">@item.Name</span>
+                    }
+                    @if (Named(d.Date).Count == 0 && S.Rule(unit, d.Date)?.Closed != true)
+                    {
+                        <small class="muted">No leave or WFH</small>
+                    }
+                </article>
+            }
+        </section>
         <section class="cal-week cal-wide">
             <table>
                 <caption class="cal-hidden">Week starting @data.First.ToLongDateString()</caption>
@@ -257,11 +278,13 @@
                 <button class="cal-date @DayClass(d)" @onclick="() => Inspect(d.Date)" aria-label="@DayText(d)">
                     <span class="cal-number">@d.Date.Day</span>
                     <span class="cal-badges">
-                        @for(int i=0;i<d.Counts.Length;i++)
+                        @if (S.Rule(unit, d.Date)?.Closed == true)
                         {
-                            if(d.Counts[i]==0) continue;
-                            var label=CalendarFiles.Labels[i];
-                            <span class="cal-chip @label">@d.Counts[i] @label</span>
+                            <span class="cal-chip Holiday">Holiday</span>
+                        }
+                        @foreach (var item in Named(d.Date))
+                        {
+                            <span class="cal-chip @item.Tone">@item.Name</span>
                         }
                     </span>
                     @if(d.Note!="") { <small>@d.Note</small> }
@@ -316,6 +339,7 @@
     [SupplyParameterFromQuery(Name="unit")] public string? UnitKey { get; set; }
     private const string Week = "Week";
     private static readonly string[] views = [Week,"Month","Year","List"];
+    private static readonly string[] Legend = ["Annual","Half","Sick","Education","Other","WFH","Holiday"];
     private static readonly string[] weekdays = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
     private string view = Week, scope="", filter="All", employee="", dayCheck="";
     private string UnitId => scope=="" ? Me.UnitId : scope;
@@ -526,6 +550,13 @@
         catch(RuleException ex) { progress=null; fileError=ex.Message; }
         catch(Exception) { fileError="Unable to check this export. Refresh or try again."; }
     }
+    private List<(string Name, string Tone)> Named(DateOnly day) =>
+        S.People.Where(p => p.Active && p.UnitId == UnitId)
+            .Select(p => (p, hold: S.Requests.FirstOrDefault(r => r.PersonId == p.Id && r.Holds && r.Dates.Contains(day) && (r.Kind == "WFH" || LeaveCodes.Weekday(day)))))
+            .Where(x => x.hold != null)
+            .OrderBy(x => x.hold!.Kind == "WFH" ? 1 : 0).ThenBy(x => x.p.Name)
+            .Select(x => (x.p.Name, LeaveCodes.Tone(x.hold!)))
+            .ToList();
     private Task Retry()=>progress==null ? Task.CompletedTask : Poll(progress.Id,"retry");
     private async Task Cancel()
     {

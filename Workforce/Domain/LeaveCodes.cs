@@ -11,6 +11,32 @@ public static class LeaveCodes
 
     public static readonly string[] TrackedTypes = [Annual, Sick, Parental, Compassionate, Education];
 
+    public static bool Weekday(DateOnly day) => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+
+    public static string Tone(Request request)
+    {
+        if (request.Kind == "WFH") return "WFH";
+        if (request.HalfDay) return "Half";
+        return Canonical(request.LeaveType) switch
+        {
+            Sick => "Sick",
+            Education => "Education",
+            Parental or Compassionate => "Other",
+            _ => "Annual"
+        };
+    }
+
+    public static string ToneLabel(string tone) => tone switch
+    {
+        "WFH" => "Work from home",
+        "Half" => "Half-day leave",
+        "Sick" => "Sick leave",
+        "Education" => "Education",
+        "Other" => "Other leave",
+        "Holiday" => "Public holiday",
+        _ => "Annual leave"
+    };
+
     public static bool Uncapped(string leaveType) =>
         leaveType is Sick or Parental or Compassionate or Education;
 

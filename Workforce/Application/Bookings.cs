@@ -130,7 +130,7 @@ public static class Bookings
             return r;
         if (!input.Wfh && input.End.Year - input.Start.Year > s.Accounts.Count(a => a.PersonId == p.Id) + 1)
             return r;
-        r.Dates = Range(input.Start, input.End).Where(d => s.Working(p, d)).ToList();
+        r.Dates = Range(input.Start, input.End).Where(d => input.Wfh ? s.Working(p, d) : s.LeaveDay(p, d)).ToList();
         if (input.Wfh && Competitive(input.Start))
         {
             r.ReleaseAt = Release(s, input.Start);
@@ -154,7 +154,7 @@ public static class Bookings
         if (r.Kind == "Leave" && r.HalfDay && (r.Start != r.End || r.Dates.Count != 1))
             return new(false, "A morning or afternoon half-day must be a single working day.");
         if (r.Dates.Count == 0) return new(false, "Select a scheduled working day with an available account.");
-        if (!r.Dates.SequenceEqual(Range(r.Start, r.End).Where(d => s.Working(p, d))))
+        if (!r.Dates.SequenceEqual(Range(r.Start, r.End).Where(d => r.Kind == "WFH" ? s.Working(p, d) : s.LeaveDay(p, d))))
             return new(false, "The working calendar changed. Check the dates and submit a new plan.");
         if (r.Exception)
         {
