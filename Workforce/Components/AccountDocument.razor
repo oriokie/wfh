@@ -3,19 +3,34 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0d2a33" />
     <title>@Title · Workforce</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/app.css" />
 </head>
-<body>
-    <header class="topbar"><div class="nav-shell"><span class="wordmark"><img src="/mark.svg" width="34" height="34" alt="" />Workforce</span></div></header>
-    <main class="wrap">
-        <section class="panel stack account-panel">
-            <h1>@Title</h1>
-            @if (Error != null) { <p class="alert error" role="alert">@Error</p> }
-            @ChildContent
-        </section>
-    </main>
+<body class="auth-body">
+    <div class="auth-shell">
+        <aside class="auth-brand">
+            <div>
+                <span class="wordmark"><img src="/mark.svg" width="34" height="34" alt="" />Workforce</span>
+                <h2>Plan leave, remote days and cover with confidence.</h2>
+                <p>A departmental planner for staffing limits, qualified shifts and fair work-from-home access.</p>
+            </div>
+            <div class="auth-points">
+                <div><span aria-hidden="true">●</span><span>See your week, bookings and remaining leave in one place.</span></div>
+                <div><span aria-hidden="true">●</span><span>Supervisors review coverage without changing formal leave decisions.</span></div>
+                <div><span aria-hidden="true">●</span><span>Administrators keep units, calendars and access rights in setup until they are ready.</span></div>
+            </div>
+        </aside>
+        <main class="auth-main">
+            <section class="panel stack account-panel">
+                <div class="auth-kicker">Workforce account</div>
+                <h1>@Title</h1>
+                @if (Error != null) { <p class="alert error" role="alert">@Error</p> }
+                @ChildContent
+            </section>
+        </main>
+    </div>
 </body>
 </html>
 @code {

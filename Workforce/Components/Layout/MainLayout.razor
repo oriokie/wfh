@@ -25,11 +25,14 @@
                 @if(p.Admin){<NavLink href="/settings"><Icon Name="settings-2" />Settings</NavLink>}
             </nav>
             <div class="nav-right">
-                <a class="bell" href="/requests?tab=inbox" aria-label="@($"Notifications, {unread} unread")"><Icon Name="bell" Size="21" />@if(unread>0){<i></i>}</a>
+                <a class="bell" href="/requests?tab=inbox" aria-label="@($"Notifications, {unread} unread")">
+                    <Icon Name="bell" Size="21" />
+                    @if(unread>0){<span class="count">@(unread>9?"9+":unread.ToString())</span>}
+                </a>
                 <details class="account">
                     <summary aria-label="Account and demo profiles"><span class="avatar">@string.Concat(p.Name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(n=>n[0]))</span><Icon Name="chevron-down" Size="15" /></summary>
                     <div class="profile stack">
-                        <div><strong>@p.Name</strong><div class="muted">@p.Access · @s.Unit(p.UnitId).Name</div></div>
+                        <div class="identity"><strong>@p.Name</strong><div class="muted">@p.Access · @s.Unit(p.UnitId).Name</div></div>
                         @if(Mode.Demo)
                         {
                             <form class="stack" method="post" action="/demo/switch" data-enhance="false">
@@ -61,8 +64,13 @@
 }
 else
 {
-    <main class="wrap landing"><h1>Workforce</h1><p role="status">@(problem??"Loading your schedule…")</p>
-    @if(problem!=null){<a class="btn" href="/" data-enhance-nav="false">Reload</a>}
+    <main class="wrap landing">
+        <section class="panel stack loading-card">
+            <div class="eyebrow">Workforce</div>
+            <h1>@(problem==null?"Opening your schedule":"Schedule unavailable")</h1>
+            <p role="status">@(problem??"Loading your schedule…")</p>
+            @if(problem!=null){<a class="btn" href="/" data-enhance-nav="false">Reload</a>}
+        </section>
     </main>
 }
 @code{

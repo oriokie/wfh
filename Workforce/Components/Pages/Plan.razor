@@ -46,7 +46,7 @@ else
         <section class="panel stack">
             @if (Original == null)
             {
-                <div class="actions" role="group" aria-label="Plan type">
+                <div class="seg" role="group" aria-label="Plan type">
                     <button class="btn @(!Wfh ? "primary" : "")" aria-pressed="@(((!Wfh)) ? "true" : "false")" @onclick="() => SelectKind(false)"><Icon Name="calendar-days" /> Plan leave</button>
                     <button class="btn @(Wfh ? "primary" : "")" aria-pressed="@((Wfh) ? "true" : "false")" @onclick="() => SelectKind(true)"><Icon Name="house" /> Work from home</button>
                 </div>

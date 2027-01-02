@@ -68,7 +68,7 @@ else
         }
         @if (board.Count == 0)
         {
-            <div class="panel stack"><h2>No work scheduled</h2><p class="muted">Create a draft to check skills, staffing and deadlines before reserving anyone's time.</p></div>
+            <div class="panel stack empty-state"><Icon Name="list-checks" /><h2>No work scheduled</h2><p class="muted">Create a draft to check skills, staffing and deadlines before reserving anyone's time.</p></div>
         }
         @foreach (var t in board)
         {

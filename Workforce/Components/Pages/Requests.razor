@@ -15,16 +15,16 @@
 </div>
 <Feedback Error="@Error" Message="@Message" />
 <div class="stack">
-    <div class="actions" role="group" aria-label="Request views">
-        <a class="btn @(View == "mine" ? "primary" : "")" href="/requests">My requests</a>
-        <a class="btn @(View == "inbox" ? "primary" : "")" href="/requests?tab=inbox">
+    <div class="tabs" role="group" aria-label="Request views">
+        <a class="@(View == "mine" ? "primary" : "")" href="/requests">My requests</a>
+        <a class="@(View == "inbox" ? "primary" : "")" href="/requests?tab=inbox">
             <Icon Name="bell" /> Inbox · @Unread unread
         </a>
         @if (Supervisor)
         {
-            <a class="btn @(View == "review" ? "primary" : "")" href="/requests?tab=review">Review · @Reviews.Count()</a>
-            <a class="btn" href="/exceptions">Staffing exceptions</a>
-            <a class="btn @(View == "emergency" ? "primary" : "")" href="/requests?tab=emergency">Emergency absence</a>
+            <a class="@(View == "review" ? "primary" : "")" href="/requests?tab=review">Review · @Reviews.Count()</a>
+            <a href="/exceptions">Staffing exceptions</a>
+            <a class="@(View == "emergency" ? "primary" : "")" href="/requests?tab=emergency">Emergency absence</a>
         }
     </div>
 
@@ -35,10 +35,10 @@
                 <h2>Inbox</h2>
                 <button class="btn" @onclick="MarkRead" disabled="@(Unread == 0)">Mark all as read</button>
             </div>
-            @if (!Notices.Any()) { <p class="muted">Your inbox is clear. Booking and assignment updates will appear here.</p> }
+            @if (!Notices.Any()) { <div class="empty-state"><Icon Name="inbox" /><p class="muted">Your inbox is clear. Booking and assignment updates will appear here.</p></div> }
             @foreach (var note in Notices.Take(count))
             {
-                <article class="stack" @key="note.Id">
+                <article class="notice @(note.Read ? "" : "unread")" @key="note.Id">
                     <div class="actions">
                         @if (!note.Read) { <span class="tag good">New</span> }
                         <small class="muted">@note.At.ToString("d MMM yyyy, HH:mm") UTC</small>
@@ -54,7 +54,7 @@
         <section class="panel stack">
             <h2>Operational reviews</h2>
             <p class="muted">Review coverage only. Employees apply and receive formal leave decisions in the corporate leave system.</p>
-            @if (!Reviews.Any()) { <p>No decisions are waiting for you.</p> }
+            @if (!Reviews.Any()) { <div class="empty-state"><Icon Name="clipboard-check" /><p>No decisions are waiting for you.</p></div> }
         </section>
         @foreach (var request in Reviews)
         {
@@ -153,11 +153,11 @@
                 </label>
             </div>
             <small class="muted">Leave entries reserve planning capacity. Apply, change or cancel formal leave in the corporate leave system.</small>
-            @if (!Mine.Any()) { <p>No matching requests. <a href="/plan">Plan time</a></p> }
+            @if (!Mine.Any()) { <div class="empty-state"><Icon Name="calendar-plus" /><p>No matching requests. <a href="/plan">Plan time</a></p></div> }
         </section>
         @foreach (var r in Mine.Take(count))
         {
-            <article class="panel stack" @key="r.Id">
+            <article class="panel stack request-card" @key="r.Id">
                 <div class="page-head">
                     <div>
                         <div class="eyebrow">#@r.Sequence · @(r.Emergency ? "Emergency absence" : r.Kind == "WFH" ? "Work from home" : r.LeaveType)</div>

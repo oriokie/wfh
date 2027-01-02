@@ -13,18 +13,19 @@
 <Feedback Error="@Error" Message="@Message" />
 @if (!Me.Admin)
 {
-    <section class="panel">Administrator access is required to change department settings.</section>
+    <section class="panel empty-state"><Icon Name="lock" /><p>Administrator access is required to change department settings.</p></section>
 }
 else
 {
-    <div class="stack">
-        <div class="actions" role="group" aria-label="Settings areas">
+    <div class="settings-layout">
+        <div class="settings-nav" role="group" aria-label="Settings areas">
             @foreach (var section in Sections)
             {
-                <button class="btn @(area == section ? "primary" : "")" aria-pressed="@(((area == section)) ? "true" : "false")"
+                <button class="@(area == section ? "primary" : "")" aria-pressed="@(((area == section)) ? "true" : "false")"
                     @onclick="() => Switch(section)">@(section)</button>
             }
         </div>
+        <div class="settings-main">
         @if (area == "Audit history")
         {
             <section class="panel stack">
@@ -78,6 +79,18 @@ else
                         <button class="btn" @onclick="New"><Icon Name="plus" /> Add @Singular</button>
                         <small class="muted">@Rows.Count() records · Choose an existing entry to edit it.</small>
                     </div>
+                    @if (Rows.Any())
+                    {
+                        <div class="record-list" aria-label="Existing records">
+                            @foreach (var row in Rows)
+                            {
+                                <button type="button" aria-current="@((row.Id == Selection) ? "true" : "false")" @onclick="() => SelectId(row.Id)">
+                                    <span>@Label(row)</span>
+                                    <Icon Name="chevron-right" Size="16" />
+                                </button>
+                            }
+                        </div>
+                    }
                 </div>
             }
             <section class="panel stack" @key="Draft.Id">
@@ -87,6 +100,7 @@ else
                 </div>
                 @if (Draft is Policy policy)
                 {
+                    <div class="form-section">
                     <h3>Working from home</h3>
                     <div class="fields">
                         <label>Daily department limit<input type="number" min="0" max="10000" @bind="policy.DailyCap" /></label>
@@ -95,6 +109,8 @@ else
                         <label>Release · operating days ahead<input type="number" min="1" @bind="policy.ReleaseDays" /></label>
                     </div>
                     <p class="muted">One WFH day per week. Monday and Friday open at 09:00 for priority bookings. Remaining places release at noon. Existing queue entries retain their release time and scoring period.</p>
+                    </div>
+                    <div class="form-section">
                     <h3>Operational review</h3>
                     <label class="actions"><input type="checkbox" @bind="policy.ManagerExceptions" /> Restrict WFH and staffing exceptions to independent department managers</label>
                     <small class="muted">When off, a different supervisor of the affected unit can also review an exception. The coverage checks always apply.</small>
@@ -111,6 +127,7 @@ else
                     <label class="actions"><input type="checkbox" @bind="policy.PreferRotation" /> Prioritize role rotation over balancing workload</label>
                     <small class="muted">Both choices preserve existing assignments where possible and enforce daily workload limits.</small>
                     <label>Corporate leave system · optional HTTPS link<input type="url" @bind="policy.LeaveUrl" placeholder="https://…" /></label>
+                    </div>
                 }
                 else if (Draft is Unit unit)
                 {
@@ -249,6 +266,7 @@ else
                 </div>
             </section>
         }
+        </div>
     </div>
 }
 
@@ -261,7 +279,9 @@ else
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static void Toggle<T>(List<T> list, T item) { if (!list.Remove(item)) list.Add(item); }
 
+    [SupplyParameterFromQuery(Name = "area")] public string? AreaKey { get; set; }
     private string area = "Planning rules", reason = "", issue = "", link = "", impact = "", search = "", checkedInput = "";
+    private bool areaReady;
     private bool remove;
     private int version, sourceVersion;
     private Entity? editing;
@@ -337,10 +357,17 @@ else
         else if (area != "Audit history") New();
         Error = Message = "";
     }
-    private void Select(ChangeEventArgs e)
+    private void Select(ChangeEventArgs e) => SelectId(e.Value?.ToString());
+    private void SelectId(string? id)
     {
-        if (Rows.FirstOrDefault(row => row.Id == e.Value?.ToString()) is { } item) editing = Load(item);
+        if (Rows.FirstOrDefault(row => row.Id == id) is { } item) editing = Load(item);
         else New();
+    }
+    protected override void OnParametersSet()
+    {
+        if (areaReady || S is null || !Me.Admin) return;
+        areaReady = true;
+        if (AreaKey is { } key && Sections.Contains(key)) Switch(key);
     }
     private void New() => editing = Load(area switch
     {

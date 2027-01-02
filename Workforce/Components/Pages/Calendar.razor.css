@@ -3,10 +3,13 @@
 }
 .cal-row,.cal-month-title { justify-content:space-between; }
 .cal-navigate { gap:.35rem; }
-.cal-navigate strong { margin-left:.65rem; font-size:1.09rem; color:#102e39; }
+.cal-navigate strong { margin-left:.65rem; font-size:1.09rem; color:#10262f; }
 .cal-navigate .btn[aria-label] { padding:0; width:42px; }
-.cal-tools { display:grid; gap:1.15rem; margin:1.5rem 0 1.1rem; }
-.cal-switch { padding:4px; gap:3px; background:#e4ecee; border-radius:.8rem; }
+.cal-tools {
+    display:grid; gap:1.05rem; margin:0 0 1.1rem; background:#fff; border:1px solid #d5e1e4;
+    border-radius:16px; padding:16px 18px; box-shadow:0 1px 2px #0d2a3308, 0 10px 28px #0d2a330a;
+}
+.cal-switch { padding:4px; gap:3px; background:#e4ecee; border-radius:.85rem; }
 .cal-switch button,.cal-cell,.cal-dayhead,.cal-month button,.cal-mini button,.cal-list button,.cal-month-title {
     font:inherit; color:inherit; border:none; background:transparent; cursor:pointer;
 }
@@ -30,8 +33,8 @@
 .Off { background:#eff1f5; color:#536170; }
 .Review { background:#f3e8fa; color:#643087; }
 .cal-week,.cal-month,.cal-year article,.cal-list {
-    border-radius:1rem; border:1px solid #d9e3e6; overflow:hidden; background:white;
-    box-shadow:0 4px 12px #16394305; font-variant-numeric:tabular-nums;
+    border-radius:16px; border:1px solid #d5e1e4; overflow:hidden; background:white;
+    box-shadow:0 1px 2px #0d2a3308, 0 10px 28px #0d2a330a; font-variant-numeric:tabular-nums;
 }
 .cal-week { overflow:auto; }
 .cal-week table { margin:0; border:none; width:100%; table-layout:fixed; min-width:750px; }
