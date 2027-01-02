@@ -4,6 +4,7 @@
 @inject RunMode Mode
 @inject IServiceProvider Services
 @inject NavigationManager Navigation
+@inject AppUpdate Updater
 <PageTitle>Settings · Workforce</PageTitle>
 
 <div class="page-head">
@@ -26,7 +27,80 @@ else
             }
         </div>
         <div class="settings-main">
-        @if (area == "Audit history")
+        @if (area == "Leave import")
+        {
+            <section class="panel stack">
+                <h2>Import the monthly leave workbook</h2>
+                <p class="muted">Upload the Clearing and Item Processing Excel file. People, balances, day codes, holidays, birthdays and anniversaries are applied here. The file is not stored in the repository.</p>
+                <div class="fields">
+                    <label>Unit for new people
+                        <select @bind="importUnit">
+                            @foreach (var unit in S.Units) { <option value="@unit.Id">@unit.Name</option> }
+                        </select>
+                    </label>
+                    <label>Workbook<InputFile OnChange="ChooseWorkbook" accept=".xlsx" /></label>
+                </div>
+                <label>Change reason<input maxlength="300" @bind="importReason" placeholder="Source reference" /></label>
+                <button class="btn primary" disabled="@(workbookBytes == null || importBusy)" @onclick="ImportWorkbook">Import workbook</button>
+                @if (importNote != "") { <p role="status">@importNote</p> }
+            </section>
+        }
+        else if (area == "Holidays")
+        {
+            <section class="panel stack">
+                <h2>Kenya public holidays</h2>
+                <p class="muted">Loads statutory dates, including the Monday after a Sunday holiday. Islamic dates stay manual until they are gazetted.</p>
+                <div class="fields">
+                    <label>Year<input type="number" min="2000" max="2100" @bind="holidayYear" /></label>
+                    <label>Change reason<input maxlength="300" @bind="holidayReason" /></label>
+                </div>
+                <button class="btn primary" @onclick="LoadHolidays">Load Kenya holidays</button>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Date</th><th>Holiday</th></tr></thead>
+                        <tbody>
+                        @foreach (var holiday in KenyaHolidays.ForYear(holidayYear))
+                        {
+                            <tr><td>@holiday.Date.ToString("ddd d MMM yyyy")</td><td>@holiday.Name</td></tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+        else if (area == "Update app")
+        {
+            var current = Updater.Current();
+            var status = Updater.ReadStatus();
+            <section class="panel stack">
+                <div class="page-head">
+                    <h2>Update app</h2>
+                    <button class="btn" @onclick="RefreshUpdate">Refresh</button>
+                </div>
+                <p>Running <strong>@current.Sha</strong> @(current.BuiltAt == "" ? "" : "· built " + current.BuiltAt)</p>
+                @if (remote != null)
+                {
+                    <p>Latest main: <strong>@remote.Sha[..Math.Min(12, remote.Sha.Length)]</strong> · @remote.Date · @remote.Message</p>
+                    <p>@(UpdateAvailable ? "An update is available on main." : "This deployment matches main, or the running revision is unknown.")</p>
+                }
+                else { <p class="muted">Could not check GitHub for the latest main commit.</p> }
+                <p>Updater: @status.State · @status.Message</p>
+                @if (status.RollbackSha != null) { <p>Rollback image: @status.RollbackSha</p> }
+                <div class="actions">
+                    <button class="btn primary" disabled="@(!Updater.Configured || status.State is "queued" or "running")" @onclick="RequestUpdate">Update to latest main</button>
+                    <button class="btn" disabled="@(!Updater.Configured || status.RollbackSha == null || status.State is "queued" or "running")" @onclick="RequestRollback">Roll back</button>
+                </div>
+                @if (!Updater.Configured)
+                {
+                    <p class="muted">Install the host updater from deploy/README.md. Demo mode does not update a live server.</p>
+                }
+                @if (status.Log != "")
+                {
+                    <label>Updater log<textarea readonly rows="12">@status.Log</textarea></label>
+                }
+            </section>
+        }
+        else if (area == "Audit history")
         {
             <section class="panel stack">
                 <div class="page-head">
@@ -162,6 +236,8 @@ else
                     <label>Skills · comma separated<input @bind="Skills" placeholder="Inputter, Maker" /></label>
                     <div class="fields">
                         <label>Qualified through · optional<input type="date" @bind="p.QualifiedUntil" /></label>
+                        <label>Birthday · optional<input type="date" @bind="p.Birthday" /></label>
+                        <label>Work start · optional<input type="date" @bind="p.HiredOn" /></label>
                         <label>Shift starts<input type="time" @bind="StartTime" /></label>
                         <label>Shift ends<input type="time" @bind="EndTime" /></label>
                         <label>Daily workload · minutes<input type="number" min="1" @bind="p.MaxMinutes" /></label>
@@ -241,7 +317,10 @@ else
                         <label>Year<input type="number" min="1900" @bind="a.Year" disabled="@(Selection != "")" /></label>
                         <label>Source date<input type="date" max="@Iso(S.Today)" @bind="a.AsOf" /></label>
                         <label>Gross allocation · days<input type="number" min="0" step=".01" @bind="a.Days" /></label>
+                        <label>Annual allowance · days<input type="number" min="0" step=".01" @bind="a.Allowance" /></label>
+                        <label>Carried forward · days<input type="number" min="0" step=".01" @bind="a.CarriedForward" /></label>
                     </div>
+                    <label class="actions"><input type="checkbox" style="width:auto" @bind="a.Uncapped" /> Track days without a remaining-balance cap</label>
                     <small class="muted">Use the authorized amount before local reservations. If the corporate balance already deducts planned leave, add those matched days back once. Use the source reference as your change reason.</small>
                     @if (Selection != "")
                     {
@@ -271,7 +350,7 @@ else
 }
 
 @code {
-    private static readonly string[] Sections = ["Planning rules","Units","People","Roles","Working calendar","Leave accounts","Audit history"];
+    private static readonly string[] Sections = ["Planning rules","Units","People","Roles","Working calendar","Leave accounts","Leave import","Holidays","Update app","Audit history"];
     private static readonly string[] AccessLevels = ["Employee","Supervisor","Manager","Administrator"];
     private static readonly string[] Zones = TimeZoneInfo.GetSystemTimeZones().Select(z => z.Id).Append("UTC").Distinct().Order().ToArray();
     private static readonly int[] Days = [1,2,3,4,5,6,0];
@@ -281,6 +360,13 @@ else
 
     [SupplyParameterFromQuery(Name = "area")] public string? AreaKey { get; set; }
     private string area = "Planning rules", reason = "", issue = "", link = "", impact = "", search = "", checkedInput = "";
+    private string importUnit = "", importReason = "", importNote = "", holidayReason = "Kenya public holidays";
+    private int holidayYear;
+    private byte[]? workbookBytes;
+    private bool importBusy;
+    private RemoteCommit? remote;
+    private bool UpdateAvailable => remote != null && Updater.Current().Sha is { Length: > 0 } sha && sha != "unknown"
+        && !remote.Sha.StartsWith(sha, StringComparison.OrdinalIgnoreCase) && !sha.StartsWith(remote.Sha[..Math.Min(7, remote.Sha.Length)], StringComparison.OrdinalIgnoreCase);
     private bool areaReady;
     private bool remove;
     private int version, sourceVersion;
@@ -353,8 +439,12 @@ else
     {
         area = name;
         if (area == "Planning rules") editing = Load(S.Policy);
+        else if (area is "Audit history" or "Leave import" or "Holidays" or "Update app")
+        {
+            if (area == "Update app") _ = LoadRemote();
+        }
         else if (Rows.FirstOrDefault() is { } first) editing = Load(first);
-        else if (area != "Audit history") New();
+        else New();
         Error = Message = "";
     }
     private void Select(ChangeEventArgs e) => SelectId(e.Value?.ToString());
@@ -367,7 +457,58 @@ else
     {
         if (areaReady || S is null || !Me.Admin) return;
         areaReady = true;
+        if (holidayYear == 0) holidayYear = S.Today.Year;
+        if (importUnit == "") importUnit = S.Units.FirstOrDefault()?.Id ?? "";
         if (AreaKey is { } key && Sections.Contains(key)) Switch(key);
+        if (area == "Update app") _ = LoadRemote();
+    }
+    private async Task LoadRemote()
+    {
+        remote = await Updater.LatestMain();
+        await InvokeAsync(StateHasChanged);
+    }
+    private async Task RefreshUpdate()
+    {
+        await LoadRemote();
+        await Reload();
+    }
+    private async Task ChooseWorkbook(InputFileChangeEventArgs e)
+    {
+        importNote = "";
+        await using var stream = e.File.OpenReadStream(8_000_000);
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory);
+        workbookBytes = memory.ToArray();
+    }
+    private async Task ImportWorkbook()
+    {
+        if (workbookBytes == null) return;
+        importBusy = true;
+        var bytes = workbookBytes;
+        var unit = importUnit;
+        var why = importReason;
+        ImportReport? report = null;
+        if (await Save(s => report = LeaveImport.Apply(s, new MemoryStream(bytes), unit, why), "Workbook imported."))
+            importNote = report == null ? "Imported." : $"{report.PeopleAdded} people added, {report.AccountsUpdated} accounts, {report.BookingsAdded} day marks, {report.HolidaysAdded} holidays.";
+        importBusy = false;
+    }
+    private async Task LoadHolidays()
+    {
+        var year = holidayYear;
+        var why = holidayReason;
+        var added = 0;
+        if (await Save(s => added = LeaveImport.LoadKenyaHolidays(s, year, why), "Kenya holidays saved."))
+            Message = $"{added} holiday dates added or updated.";
+    }
+    private void RequestUpdate()
+    {
+        try { Updater.Request("update", Me.Name); Message = "Update requested. The host will pull main and rebuild."; }
+        catch (RuleException ex) { Error = ex.Message; }
+    }
+    private void RequestRollback()
+    {
+        try { Updater.Request("rollback", Me.Name); Message = "Rollback requested."; }
+        catch (RuleException ex) { Error = ex.Message; }
     }
     private void New() => editing = Load(area switch
     {

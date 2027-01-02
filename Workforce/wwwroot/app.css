@@ -424,3 +424,21 @@ th { font-weight: 640; }
   .nav-shell nav:has(a:nth-child(6)) a { height: 39px; justify-content: center; }
 }
 .btn[aria-pressed] { transition: none; }
+.team-sheet .table-wrap, .summary-table .table-wrap { overflow-x: auto; }
+.team-sheet table { width: 100%; min-width: 1080px; table-layout: fixed; }
+.summary-table table { min-width: 980px; }
+.team-sheet th, .team-sheet td, .summary-table th, .summary-table td {
+  padding: 6px 3px; text-align: center; font-size: .72rem; white-space: nowrap;
+}
+.team-sheet th:first-child, .team-sheet tbody th { width: 118px; }
+.team-sheet th.total, .team-sheet td:nth-last-child(-n+5) { width: 46px; font-weight: 700; }
+.team-sheet th:first-child, .team-sheet tbody th, .summary-table th:first-child, .summary-table tbody th {
+  text-align: left; position: sticky; left: 0; background: white; z-index: 1;
+}
+.team-sheet thead th small { display: block; font-weight: 600; color: var(--muted); letter-spacing: 0; text-transform: none; }
+.team-sheet .weekend { background: #f4f6f7; }
+.team-sheet td.code { font-weight: 740; }
+.team-sheet td.Away { background: #fff0d4; color: #804b0d; }
+.team-sheet td.WFH { background: #e5eeff; color: #265398; }
+.team-sheet td.Off { background: #eff1f5; color: #536170; }
+.team-sheet td.Review { background: #f3e8fa; color: #643087; }

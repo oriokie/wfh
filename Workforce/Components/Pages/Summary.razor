@@ -1,0 +1,87 @@
+@page "/summary"
+@inherits PlannerPage
+<PageTitle>Leave summary · Workforce</PageTitle>
+@{
+    var rows = VisibleRows();
+    var mine = LeaveSummary.For(S, Me, Year);
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow">@Year leave year</div>
+        <h1>Yearly leave summary</h1>
+        <p class="muted">Allowance, carried forward, taken and remaining days, matching the yearly workbook.</p>
+    </div>
+    <div class="actions">
+        <label>Year<input type="number" min="2000" max="2100" @bind="Year" /></label>
+        @if (Me.Admin || Me.Access is "Manager" or "Supervisor")
+        {
+            <a class="btn" href="@($"/leave-summary.xlsx?year={Year}")" data-enhance-nav="false"><Icon Name="download" /> Export summary</a>
+        }
+    </div>
+</div>
+@if (!Me.Admin)
+{
+    <div class="metrics">
+        <section class="balance">
+            <div class="metric-name">Annual leave remaining</div>
+            <div class="amount">@mine.Remaining.ToString("0.##") <span>days</span></div>
+            <small>@mine.Allowance.ToString("0.##") allowance · @mine.CarriedForward.ToString("0.##") carried · @mine.Taken.ToString("0.##") taken</small>
+        </section>
+        <section>
+            <div class="metric-name">Sick, parental and other</div>
+            <div class="amount">@((mine.Sick + mine.Parental + mine.Compassionate + mine.Education).ToString("0.##")) <span>days</span></div>
+            <small>Sick @mine.Sick.ToString("0.##") · parental @mine.Parental.ToString("0.##") · compassionate @mine.Compassionate.ToString("0.##") · education @mine.Education.ToString("0.##")</small>
+        </section>
+        <section>
+            <div class="metric-name">Work from home</div>
+            <div class="amount">@mine.Wfh.ToString("0.##") <span>days</span></div>
+            <small>@mine.Absences.ToString("0.##") absence days this year</small>
+        </section>
+    </div>
+}
+<section class="panel summary-table">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Employee</th><th>Taken</th><th>Allowance</th><th>Carried</th><th>Remaining</th>
+                    <th>Sick</th><th>Parental</th><th>Compassion</th><th>Education</th>
+                    <th>WFH</th><th>Anniv.</th><th>Birthday</th><th>Absences</th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var row in rows)
+            {
+                <tr>
+                    <th scope="row">@row.Name</th>
+                    <td>@row.Taken.ToString("0.##")</td>
+                    <td>@row.Allowance.ToString("0.##")</td>
+                    <td>@row.CarriedForward.ToString("0.##")</td>
+                    <td>@row.Remaining.ToString("0.##")</td>
+                    <td>@row.Sick.ToString("0.##")</td>
+                    <td>@row.Parental.ToString("0.##")</td>
+                    <td>@row.Compassionate.ToString("0.##")</td>
+                    <td>@row.Education.ToString("0.##")</td>
+                    <td>@row.Wfh.ToString("0.##")</td>
+                    <td>@row.Anniversaries</td>
+                    <td>@row.Birthdays</td>
+                    <td>@row.Absences.ToString("0.##")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</section>
+@code {
+    private int Year { get; set; }
+    protected override void OnParametersSet()
+    {
+        if (Year == 0) Year = S.Today.Year;
+    }
+    private IReadOnlyList<LeaveBalanceRow> VisibleRows()
+    {
+        if (Me.Admin || Me.Access == "Manager") return LeaveSummary.Team(S, Year);
+        if (Me.Access == "Supervisor") return LeaveSummary.Team(S, Year, Me.UnitId);
+        return [LeaveSummary.For(S, Me, Year)];
+    }
+}

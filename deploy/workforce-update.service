@@ -1,0 +1,8 @@
+[Unit]
+Description=Update Workforce from main
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/oriokie/apps/workforce/deploy/update-app.sh

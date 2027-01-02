@@ -27,6 +27,7 @@ builder.Services.AddDbContextFactory<WorkforceDb>(o=>{
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Store>();
+builder.Services.AddAppUpdate();
 var readOnly=builder.Configuration.GetValue<bool>("Workforce:ReadOnly");
 if(!readOnly)builder.Services.AddHostedService<QueueWorker>();
 builder.Services.AddWorkforceExports();
@@ -42,7 +43,9 @@ await using(var db=await app.Services.GetRequiredService<IDbContextFactory<Workf
         return;
     }
     Scheduling.VerifyRuntime();
+    await SchemaUpgrade.Apply(db);
     await Seed.Initialize(db,demo,builder.Configuration);
+    await SchemaUpgrade.Apply(db);
 }
 if(builder.Configuration["sign-in-link"] is { } address)
 {
@@ -73,6 +76,16 @@ if(demo)
 }
 if(builder.UsesEmail())app.MapEmailSignIn(builder.UsesEntra());
 app.MapWorkforceExports();
+app.MapGet("/leave-summary.xlsx", async (HttpContext context, Store store) =>
+{
+    if (context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+    var state = await store.ReadAsync(context.User);
+    if (!state.Me.Admin && state.Me.Access is not ("Manager" or "Supervisor")) return Results.Forbid();
+    var year = int.TryParse(context.Request.Query["year"], out var value) ? value : state.Today.Year;
+    var unit = context.Request.Query["unit"].ToString();
+    var bytes = LeaveImport.SummaryWorkbook(state, year, unit);
+    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"leave-summary-{year}.xlsx");
+});
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().Add(endpoint =>
 {
     foreach (var options in endpoint.Metadata.OfType<Microsoft.AspNetCore.Http.Connections.HttpConnectionDispatcherOptions>())

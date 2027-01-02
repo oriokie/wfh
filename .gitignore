@@ -13,3 +13,7 @@ playwright-report/
 TestResults/
 appsettings.*.local.json
 **/wwwroot/exports
+deploy/docker-compose.override.yml
+deploy/var/
+*.xlsx
+!browser/**

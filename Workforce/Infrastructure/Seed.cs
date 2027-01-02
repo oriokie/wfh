@@ -55,6 +55,8 @@ public static class Seed
                 Access=i switch{3 or 8=>"Supervisor",7=>"Manager",12=>"Administrator",_=>"Employee"},
                 Skills=(i%3) switch{0=>["Inputter","Maker","Review"],1=>["Maker","Review"],_=>["Inputter","Review"]} };
             if(p.Admin){p.WorkDays=[];p.WfhEligible=false;}
+            p.Birthday=new DateOnly(1990, ((i%12)+1), Math.Min(28, 3+i));
+            p.HiredOn=new DateOnly(2018+(i%5), ((i%12)+1), Math.Min(28, 5+i));
             s.People.Add(p);
             if(!p.Admin)foreach(var year in new[]{utc.Year,utc.Year+1})
                 s.Accounts.Add(new(){PersonId=id,LeaveType="Example leave",Year=year,Days=15,AsOf=s.Today});

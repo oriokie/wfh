@@ -170,7 +170,7 @@ else
                 @foreach(var a in balances)
                 {
                     <div class="amount">@Bookings.Available(S,Me.Id,a.LeaveType,a.Year).ToString("0.##") <span>days available</span></div>
-                    <small>@a.LeaveType · @a.Year</small>
+                    <small>@a.LeaveType · @a.Year · <a href="/summary">Yearly summary</a></small>
                 }
             }
         </section>

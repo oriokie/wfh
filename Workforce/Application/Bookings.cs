@@ -7,7 +7,8 @@ public sealed record PlanInput(
     string LeaveType = "",
     string? ReplacesId = null,
     bool Exception = false,
-    string Reason = "");
+    string Reason = "",
+    string Portion = "Full");
 
 /// <summary>A preview is advisory. Save, promotion and review each repeat the checks on a fresh snapshot.</summary>
 public sealed record BookingCheck(
@@ -79,9 +80,11 @@ public static class Bookings
     {
         var account = s.Accounts.SingleOrDefault(a => a.PersonId == personId &&
             a.LeaveType == type && a.Year == year);
-        return account?.Days - s.Requests.Where(r => r.PersonId == personId && r.Kind == "Leave"
+        if (account == null) return null;
+        if (account.Uncapped) return 100000;
+        return account.Days - s.Requests.Where(r => r.PersonId == personId && r.Kind == "Leave"
             && r.Holds && !r.Emergency && r.LeaveType == type && r.Id != except && r.Id != replacing)
-            .Sum(r => r.Dates.Count(date => date.Year == year));
+            .Sum(r => r.DaysIn(year));
     }
 
     public static bool Waiting(Request r) => r.Status is "Waitlisted" or "Checking";
@@ -118,6 +121,7 @@ public static class Bookings
         {
             PersonId = p.Id, Kind = input.Wfh ? "WFH" : "Leave",
             Start = input.Start, End = input.End, LeaveType = input.Wfh ? "" : input.LeaveType,
+            Portion = input.Wfh ? "Full" : LeaveCodes.NormalizePortion(input.Portion),
             ReplacesId = input.ReplacesId ?? "", Exception = input.Exception, Reason = input.Reason.Trim(),
             SubmittedAt = s.Now, PolicyVersion = s.Policy.Version, HistoryWeeks = s.Policy.HistoryWeeks,
             ReviewRequired = input.Exception || !input.Wfh && s.Policy.LeaveReview
@@ -147,6 +151,8 @@ public static class Bookings
         if (r.Start < s.Today && (r.Dates.Count == 0 || r.Dates[0] < s.Today))
             return new(false, "Past dates are closed for planning.");
         if (r.Kind == "WFH" && r.End != r.Start) return new(false, "Choose one WFH day.");
+        if (r.Kind == "Leave" && r.HalfDay && (r.Start != r.End || r.Dates.Count != 1))
+            return new(false, "A morning or afternoon half-day must be a single working day.");
         if (r.Dates.Count == 0) return new(false, "Select a scheduled working day with an available account.");
         if (!r.Dates.SequenceEqual(Range(r.Start, r.End).Where(d => s.Working(p, d))))
             return new(false, "The working calendar changed. Check the dates and submit a new plan.");
@@ -167,7 +173,7 @@ public static class Bookings
             if (old == null || old.PersonId != p.Id || old.Kind != r.Kind || old.Emergency
                 || old.Status is not ("Planned" or "Confirmed") || Started(s, old, p))
                 return new(false, "The original booking is no longer available to change.");
-            if (old.Start == r.Start && old.End == r.End && old.LeaveType == r.LeaveType)
+            if (old.Start == r.Start && old.End == r.End && old.LeaveType == r.LeaveType && old.Portion == r.Portion)
                 return new(false, "Change the dates or leave type before saving.");
             if (s.Requests.Any(t => t.Id != r.Id && t.ReplacesId == old.Id && (Waiting(t) || Pending(t))))
                 return new(false, "Withdraw the earlier change before requesting another.");
@@ -196,7 +202,7 @@ public static class Bookings
             {
                 var days = Balance(s, p.Id, r.LeaveType, period.Key, r.Id, r.ReplacesId);
                 if (days == null) return new(false, $"No {period.Key} planning balance. Contact your administrator.");
-                if (days < period.Count()) return new(false, $"Only {days:0.##} planning days available in {period.Key}.");
+                if (days < r.DaysIn(period.Key)) return new(false, $"Only {days:0.##} planning days available in {period.Key}.");
             }
         }
         if (r.ReviewRequired && !s.People.Any(x => EligibleReviewer(s, r, x)))
@@ -256,6 +262,7 @@ public static class Bookings
         {
             if (replay.Start != input.Start || replay.End != input.End || (replay.Kind == "WFH") != input.Wfh ||
                 replay.LeaveType != (input.Wfh ? "" : input.LeaveType) || replay.ReplacesId != (input.ReplacesId ?? "")
+                || replay.Portion != (input.Wfh ? "Full" : LeaveCodes.NormalizePortion(input.Portion))
                 || replay.Exception != input.Exception || replay.Reason != input.Reason.Trim() || replay.QueueConsent != joinQueue)
                 throw new RuleException("This receipt belongs to an earlier request. Reload and try again.");
             return replay;
@@ -453,7 +460,7 @@ public static class Bookings
         var started = r.Dates.Where(d => d.ToDateTime(TimeOnly.MinValue).AddMinutes(owner.Start) <= s.Now).ToList();
         var history = new Request
         {
-            PersonId = owner.Id, Kind = r.Kind, LeaveType = r.LeaveType,
+            PersonId = owner.Id, Kind = r.Kind, LeaveType = r.LeaveType, Portion = r.Portion,
             Start = started.Min(), End = started.Max(), Dates = started,
             Sequence = ++s.Policy.NextSequence, PolicyVersion = r.PolicyVersion, Status = "Planned",
             SubmittedAt = r.SubmittedAt, AllocatedAt = r.AllocatedAt, DecisionBy = reviewer.Id,

@@ -74,6 +74,16 @@ else
                     <label>To<input type="date" min="@Iso(From)" @bind="To" @bind:after="ResetChecks" /></label>
                 }
             </div>
+            @if (!Wfh && From == To)
+            {
+                <label>Day portion
+                    <select @bind="Portion" @bind:after="ResetChecks">
+                        <option value="Full">Full day</option>
+                        <option value="Morning">Morning half-day</option>
+                        <option value="Afternoon">Afternoon half-day</option>
+                    </select>
+                </label>
+            }
             @if (Wfh && From == S.Today && S.Now.TimeOfDay.TotalMinutes >= Me.Start && S.Now.TimeOfDay.TotalMinutes < Me.End)
             {
                 <label class="actions"><input type="checkbox" style="width:auto" @bind="late" @bind:after="ResetChecks" /> Request a late WFH exception</label>
@@ -142,15 +152,16 @@ else
                 }
                 else if (dates.Count > 0)
                 {
-                    <b>@dates.Count working @(dates.Count == 1 ? "day" : "days") · all dates together</b>
+                    <b>@Weight.ToString("0.##") working @(Weight == 1 ? "day" : "days") · all dates together</b>
                     @foreach (var period in dates.GroupBy(d => d.Year))
                     {
                         var account = S.Accounts.FirstOrDefault(a => a.PersonId == Me.Id && a.Year == period.Key && a.LeaveType == Type);
                         var available = Bookings.Available(S, Me.Id, Type, period.Key);
-                        var credited = Original?.LeaveType == Type ? Original.Dates.Count(d => d.Year == period.Key) : 0;
+                        var credited = Original?.LeaveType == Type ? Original.DaysIn(period.Key) : 0;
+                        var needed = period.Count() * (LeaveCodes.NormalizePortion(Portion) == "Full" || From != To ? 1m : 0.5m);
                         @if (account != null)
                         {
-                            <div>@period.Key · @available.ToString("0.##") days free · @((available + credited - period.Count()).ToString("0.##")) after placement</div>
+                            <div>@period.Key · @available.ToString("0.##") days free · @((available + credited - needed).ToString("0.##")) after placement</div>
                             <small class="muted">Planning allocation as of @account.AsOf.ToString("d MMM yyyy")</small>
                         }
                     }
@@ -197,7 +208,7 @@ else
     private DateOnly? from, to;
     private bool late, queue, busy;
     private string reason = "", token = Guid.NewGuid().ToString("N");
-    private string? type, receiptId;
+    private string? type, receiptId, portion;
     private IReadOnlyList<PlanInput>? alternatives;
     private Request? Original => S.Requests.FirstOrDefault(r => r.Id == Edit && r.PersonId == Me.Id);
     private Request? Receipt => S.Requests.FirstOrDefault(r => r.Id == receiptId && r.PersonId == Me.Id);
@@ -218,7 +229,9 @@ else
         }
     }
     private DateOnly To { get => to ?? Original?.End ?? From; set => to = value; }
-    private PlanInput Input => new(Wfh, From, Wfh ? From : To, Type, Edit, Wfh && late, late ? reason : "");
+    private string Portion { get => portion ?? Original?.Portion ?? "Full"; set => portion = value; }
+    private decimal Weight => Bookings.Workdays(S, Input).Count * (Wfh || From != To ? 1m : LeaveCodes.NormalizePortion(Portion) == "Full" ? 1m : 0.5m);
+    private PlanInput Input => new(Wfh, From, Wfh ? From : To, Type, Edit, Wfh && late, late ? reason : "", Wfh || From != To ? "Full" : Portion);
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private static string Period(DateOnly start, DateOnly end) => start.ToString("ddd d MMM yyyy") + (start == end ? "" : $" – {end:ddd d MMM yyyy}");
 

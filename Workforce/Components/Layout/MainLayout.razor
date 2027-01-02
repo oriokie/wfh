@@ -15,6 +15,8 @@
             <nav aria-label="Main navigation">
                 <NavLink href="/" Match="NavLinkMatch.All"><Icon Name="layout-dashboard" />My week</NavLink>
                 <NavLink href="/calendar"><Icon Name="calendar-days" />Calendar</NavLink>
+                <NavLink href="/team"><Icon Name="grid-2x2" />Team sheet</NavLink>
+                <NavLink href="/summary"><Icon Name="chart-column" />Leave summary</NavLink>
                 <NavLink href="/requests"><Icon Name="inbox" />Requests</NavLink>
                 @if(p.CanManage(p.UnitId))
                 {
